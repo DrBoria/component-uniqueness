@@ -1,5 +1,12 @@
 "use strict";
 
+import { createRequire } from "node:module";
+
+// Optional resolution (ts-morph/typescript, dependency package.json) is done
+// lazily and gracefully; `createRequire` keeps those probes out of the import
+// graph without hiding a bare `require` call.
+const nodeRequire = createRequire(__filename);
+
 // Lib registry for `proposeFromLib`: an inventory of named exports of the
 // project's installed dependencies, so a duplicate report can suggest
 // "consider `sortBy` from `lodash`" instead of (or on top of) the local
@@ -28,7 +35,8 @@ const BUDGET_MS = 30000;
 
 const hash = (s) => crypto.createHash("md5").update(s).digest("hex");
 
-const cachePathFor = (root) => path.join(os.tmpdir(), ".md-code-cache", `lib-registry-${hash(path.resolve(root))}.json`);
+const cachePathFor = (root) =>
+	path.join(os.tmpdir(), ".md-code-cache", `lib-registry-${hash(path.resolve(root))}.json`);
 
 const readCache = (cachePath) => {
 	try {
@@ -57,7 +65,8 @@ const resolveTypesEntry = (pkgDir, pkg, name, root) => {
 			const d: any = dot;
 			if (typeof d.types === "string") candidates.push(d.types);
 			for (const cond of ["require", "import", "default"]) if (typeof d[cond] === "string") candidates.push(d[cond]);
-			for (const v of Object.values(d) as any[]) if (v && typeof v === "object" && typeof v.types === "string") candidates.push(v.types);
+			for (const v of Object.values(d) as any[])
+				if (v && typeof v === "object" && typeof v.types === "string") candidates.push(v.types);
 		}
 		for (const c of candidates) {
 			const p = path.join(pkgDir, c);
@@ -73,7 +82,7 @@ const resolveTypesEntry = (pkgDir, pkg, name, root) => {
 	// @types/<name> companion (lodash, express, …): the types live in a
 	// separate package, so the entry is @types/<name>/index.d.ts.
 	try {
-		const typesPkg = require.resolve(`@types/${name}/package.json`, { paths: [root] });
+		const typesPkg = nodeRequire.resolve(`@types/${name}/package.json`, { paths: [root] });
 		const typesDir = path.dirname(typesPkg);
 		const t = JSON.parse(fs.readFileSync(typesPkg, "utf8"));
 		for (const f of [t.types, t.typings, "index.d.ts"]) {
@@ -91,7 +100,12 @@ const resolveTypesEntry = (pkgDir, pkg, name, root) => {
 // Classify a declaration node for the inventory.
 const classify = (ts, d) => {
 	const k = d.getKind();
-	if (k === ts.SyntaxKind.FunctionDeclaration || k === ts.SyntaxKind.FunctionExpression || k === ts.SyntaxKind.ArrowFunction) return "function";
+	if (
+		k === ts.SyntaxKind.FunctionDeclaration ||
+		k === ts.SyntaxKind.FunctionExpression ||
+		k === ts.SyntaxKind.ArrowFunction
+	)
+		return "function";
 	if (k === ts.SyntaxKind.ClassDeclaration) return "class";
 	if (k === ts.SyntaxKind.InterfaceDeclaration || k === ts.SyntaxKind.TypeAliasDeclaration) return "type";
 	if (k === ts.SyntaxKind.EnumDeclaration) return "enum";
@@ -152,16 +166,17 @@ const buildForLib = (ts, project, libName, { path: dtsPath, typesDir }) => {
 	}
 	// `export = <interface|namespace>` style (lodash, express): the public
 	// API is the container's members (LoDashStatic → sortBy, debounce, …).
-	for (const list of decls.values()) for (const d of list || []) {
-		if (!isContainer(ts, d)) continue;
-		const members = typeof d.getMembers === "function" ? d.getMembers() : [];
-		for (const m of members) {
-			const name = typeof m.getName === "function" ? m.getName() : "";
-			push(name, m);
+	for (const list of decls.values())
+		for (const d of list || []) {
+			if (!isContainer(ts, d)) continue;
+			const members = typeof d.getMembers === "function" ? d.getMembers() : [];
+			for (const m of members) {
+				const name = typeof m.getName === "function" ? m.getName() : "";
+				push(name, m);
+				if (items.length >= MAX_EXPORTS_PER_LIB) break;
+			}
 			if (items.length >= MAX_EXPORTS_PER_LIB) break;
 		}
-		if (items.length >= MAX_EXPORTS_PER_LIB) break;
-	}
 	// Per-file @types layout (lodash): the entry is a stub and every export
 	// is its own sibling .d.ts file next to a `common/` sub-namespace. Only
 	// used when the container carried no visible members.
@@ -227,15 +242,18 @@ const buildLibRegistry = (root) => {
 	if (deps.size === 0) return empty;
 
 	const cached = readCache(cachePath);
-	const libs = cached && cached.stamps && JSON.stringify(cached.stamps) === JSON.stringify(stamps) && cached.libs ? cached.libs : {};
+	const libs =
+		cached && cached.stamps && JSON.stringify(cached.stamps) === JSON.stringify(stamps) && cached.libs
+			? cached.libs
+			: {};
 	if (deps.size === Object.keys(libs).length) return new Map(Object.entries(libs));
 
 	const started = Date.now();
 	let budgetHit = false;
 	let { Project, ts }: any = {};
 	try {
-		({ Project } = require("ts-morph"));
-		ts = require("typescript");
+		({ Project } = nodeRequire("ts-morph"));
+		ts = nodeRequire("typescript");
 	} catch (err) {
 		console.warn(`[lib-registry] ts-morph/typescript unavailable: ${err && err.message ? err.message : err}`);
 		return new Map(Object.entries(libs));
@@ -249,7 +267,7 @@ const buildLibRegistry = (root) => {
 			break;
 		}
 		try {
-			const pkgJsonPath = require.resolve(`${name}/package.json`, { paths: [fromDir, root] });
+			const pkgJsonPath = nodeRequire.resolve(`${name}/package.json`, { paths: [fromDir, root] });
 			const depPkg = JSON.parse(fs.readFileSync(pkgJsonPath, "utf8"));
 			const dtsPath = resolveTypesEntry(path.dirname(pkgJsonPath), depPkg, name, root);
 			if (!dtsPath) {
@@ -315,4 +333,4 @@ const suggestFromLib = (candidateName, libRegistry, fileImports = new Set(), max
 	return out.slice(0, max);
 };
 
-export {  buildLibRegistry, fileImportSpecifiers, suggestFromLib  };
+export { buildLibRegistry, fileImportSpecifiers, suggestFromLib };

@@ -1,6 +1,6 @@
 "use strict";
 
-import { INTERACTIVE_TAGS, isPascalCase } from "./dom.js";
+import { INTERACTIVE_TAGS, isPascalCase } from "./dom";
 
 const EVENT_PREFIX = /^(on|ng|v-on:|@)/;
 
@@ -116,13 +116,4 @@ const frameworkSimilarity = (a, b, label) => {
 	return { score, props, events, names };
 };
 
-export {
-	normalizeFramework,
-	frameworkSimilarity,
-	propsOf,
-	eventsOf,
-	namesOf,
-	usagesOf,
-	isEventName,
-	eventNameOf,
-};
+export { normalizeFramework, frameworkSimilarity, propsOf, eventsOf, namesOf, usagesOf, isEventName, eventNameOf };

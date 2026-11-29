@@ -2,21 +2,27 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { createRequire } from "node:module";
+
+// tailwindcss is optional and heavy: resolve/load it lazily.
+const lazyRequire = createRequire(__filename);
 
 let compiled = null;
 let failed = false;
 let designSystem = null;
 const ready = Promise.resolve()
-	.then(() => require("tailwindcss").__unstable__loadDesignSystem("@import \"tailwindcss\";", {
-		from: path.join(__dirname, "probe.css"),
-		loadStylesheet: (id, base) => {
-			if (id === "tailwindcss") {
-				const cssPath = require.resolve("tailwindcss/index.css");
-				return { path: cssPath, base: path.dirname(cssPath), content: fs.readFileSync(cssPath, "utf8") };
-			}
-			return { path: id, base: base || "", content: "" };
-		},
-	}))
+	.then(() =>
+		lazyRequire("tailwindcss").__unstable__loadDesignSystem('@import "tailwindcss";', {
+			from: path.join(__dirname, "probe.css"),
+			loadStylesheet: (id, base) => {
+				if (id === "tailwindcss") {
+					const cssPath = lazyRequire.resolve("tailwindcss/index.css");
+					return { path: cssPath, base: path.dirname(cssPath), content: fs.readFileSync(cssPath, "utf8") };
+				}
+				return { path: id, base: base || "", content: "" };
+			},
+		}),
+	)
 	.then((ds) => {
 		designSystem = ds;
 	})
@@ -26,9 +32,9 @@ const compileOnce = async () => {
 	if (compiled) return compiled;
 	if (failed) return null;
 	try {
-		const { compile } = require("tailwindcss");
-		const cssPath = require.resolve("tailwindcss/index.css");
-		compiled = await compile("@import \"tailwindcss\";", {
+		const { compile } = lazyRequire("tailwindcss");
+		const cssPath = lazyRequire.resolve("tailwindcss/index.css");
+		compiled = await compile('@import "tailwindcss";', {
 			from: path.join(__dirname, "probe.css"),
 			loadStylesheet: async (id, base) => {
 				if (id === "tailwindcss") {
@@ -177,7 +183,12 @@ const classStyles = (classes) => {
 	for (const cls of list) {
 		const decls = styles[cls];
 		if (decls && Object.keys(decls).length > 0) {
-			byClass[cls] = Object.fromEntries(Object.entries(decls).map(([prop, values]: [string, any]) => [prop, values.map((value) => substituteVars(value))]));
+			byClass[cls] = Object.fromEntries(
+				Object.entries(decls).map(([prop, values]: [string, any]) => [
+					prop,
+					values.map((value) => substituteVars(value)),
+				]),
+			);
 		} else {
 			unresolved.push(cls);
 		}

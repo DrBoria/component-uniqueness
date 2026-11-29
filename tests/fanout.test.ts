@@ -5,7 +5,7 @@ import path from "node:path";
 const require = createRequire(import.meta.url);
 const main = require("../dist/main.js");
 const { normalizeOptions, isIgnored } = require("../dist/config.js");
-const whenReady = require("../dist/playgrounds/style-entrypoint.js").whenReady;
+const whenReady = require("../dist/playgrounds/style.js").whenReady;
 
 const pluginDir = path.resolve(__dirname, "..");
 const relPosix = (abs: string) => path.relative(pluginDir, abs).split(path.sep).join("/");
@@ -19,13 +19,21 @@ const build = async () => {
 		componentsFolder: CANON_ROOTS,
 		rawHtml: true,
 		parts: true,
-		thresholds: { duplicate: 0.4, similar: 0.2 },
+		thresholds: { error: 0.4, warn: 0.2 },
 	});
 	await whenReady(config);
 
 	const shouldSkip = (abs: string) => isIgnored(relPosix(abs), [], config.exclude);
 
-	return main.buildComponentReport({ appRoots: APP_ROOTS, minCluster: 3, verbose: false, rawHtml: true, parts: true }, pluginDir, CANON_ROOTS, shouldSkip, config, null, []);
+	return main.buildComponentReport(
+		{ appRoots: APP_ROOTS, minCluster: 3, verbose: false, rawHtml: true, parts: true },
+		pluginDir,
+		CANON_ROOTS,
+		shouldSkip,
+		config,
+		null,
+		[],
+	);
 };
 
 describe("fan-out guard", () => {
@@ -33,7 +41,7 @@ describe("fan-out guard", () => {
 		const comp = await build();
 		const byApp = new Map<string, number>();
 		for (const m of comp.matches) {
-			if (m.decision.tier !== "similar") continue;
+			if (m.decision.tier !== "warn") continue;
 			byApp.set(m.app.name, (byApp.get(m.app.name) || 0) + 1);
 		}
 		const offenders = [...byApp.entries()].filter(([, count]) => count > 2);
@@ -57,7 +65,9 @@ describe("fan-out guard", () => {
 
 	it("a generic block does not flood the potentially-missing clusters", async () => {
 		const comp = await build();
-		const genericInClusters = comp.missingClusters.flatMap((c: any) => c.matches.filter((m: any) => m.app.name === "GenericBlock"));
+		const genericInClusters = comp.missingClusters.flatMap((c: any) =>
+			c.matches.filter((m: any) => m.app.name === "GenericBlock"),
+		);
 
 		expect(genericInClusters.length).toBeLessThanOrEqual(2);
 	}, 120000);
@@ -67,6 +77,6 @@ describe("fan-out guard", () => {
 		const paper = comp.matches.find((m: any) => m.app.name === "PaperDup" && m.canon.name === "Paper");
 
 		expect(paper).toBeTruthy();
-		expect(paper.decision.tier).toBe("duplicate");
+		expect(paper.decision.tier).toBe("error");
 	}, 120000);
 });

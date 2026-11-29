@@ -2,36 +2,25 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { pathToFileURL } from "node:url";
 import { minimatch } from "minimatch";
+import { findRepoRoot as findRepoRootShared } from "@md-code/utils/node/files";
+import { canonicalRoot } from "@md-code/utils/node/index-cache";
 
-const DEFAULT_EXCLUDE = [
-	"*.stories.*",
-	"*.test.*",
-	"*.spec.*",
-	"*.d.ts",
-	"**/__tests__/**",
-];
+import { THRESHOLD_KEY_MEANINGS } from "./constants";
+
+const DEFAULT_EXCLUDE = ["*.stories.*", "*.test.*", "*.spec.*", "*.d.ts", "**/__tests__/**"];
 const DEFAULT_EXTS = [".tsx", ".ts", ".jsx", ".js"];
 // The walker does not read .gitignore, so common build-artifact names must be
 // listed here explicitly ("out" is the default VS Code extension build dir).
 const DEFAULT_IGNORE_DIRS = ["node_modules", "dist", "build", "out", "coverage"];
 const DEFAULT_ROOT_MARKERS = [".git"];
 
-const findRepoRoot = (startDir, markers = DEFAULT_ROOT_MARKERS) => {
-	const markerSet = new Set(markers);
-	let dir = path.resolve(startDir);
-	for (;;) {
-		if (
-			fs.existsSync(path.join(dir, "package.json")) &&
-			fs.readdirSync(dir).some((name) => markerSet.has(name))
-		) {
-			return dir;
-		}
-		const parent = path.dirname(dir);
-		if (parent === dir) return null;
-		dir = parent;
-	}
-};
+// The algorithm is shared (@md-code/utils/node/files); what stays here is this
+// product's rule: a bare marker dir is not the root unless it also holds a
+// package.json.
+const findRepoRoot = (startDir, markers = DEFAULT_ROOT_MARKERS) =>
+	findRepoRootShared(startDir, markers, { requirePackageJson: true });
 
 const ACTION_ATTR_NAMES = new Set([
 	"onClick",
@@ -62,14 +51,18 @@ const ACTION_ATTR_NAMES = new Set([
 const SUPPORTED_FRAMEWORKS = new Set(["react", "angular", "vue"]);
 
 const resolveFramework = (f) => {
-	const s = String(f || "react").trim().toLowerCase();
+	const s = String(f || "react")
+		.trim()
+		.toLowerCase();
 	return SUPPORTED_FRAMEWORKS.has(s) ? s : "react";
 };
 
 const SUPPORTED_STYLE_SYSTEMS = new Set(["tailwind", "scss", "styled-components"]);
 
 const resolveStyleSystem = (s) => {
-	const k = String(s || "tailwind").trim().toLowerCase();
+	const k = String(s || "tailwind")
+		.trim()
+		.toLowerCase();
 	return SUPPORTED_STYLE_SYSTEMS.has(k) ? k : "tailwind";
 };
 
@@ -83,10 +76,42 @@ const normalizeFolders = (folders) => {
 	});
 };
 
-const normalizeOptions = (opts) => {
+// A config threshold key is either a valid severity tier or a hard error. There
+// is no guessing and no migration: an unknown/old key fails the run with the
+// full list of ACCEPTED keys and what each one means.
+const assertThresholdKeys = (thresholds) => {
+	if (thresholds === undefined || thresholds === null) return;
+	if (typeof thresholds !== "object" || Array.isArray(thresholds)) {
+		throw new Error("[component-uniqueness] `thresholds` must be an object like { error: 0.4, warn: 0.2 }");
+	}
+	const unknown = Object.keys(thresholds).filter(
+		(key) => !Object.prototype.hasOwnProperty.call(THRESHOLD_KEY_MEANINGS, key),
+	);
+	if (unknown.length === 0) return;
+	const available = Object.entries(THRESHOLD_KEY_MEANINGS)
+		.map(([key, meaning]) => `  ${key}: ${meaning}`)
+		.join("\n");
+	throw new Error(
+		`[component-uniqueness] unknown thresholds key(s): ${unknown.join(", ")}.\n` +
+			`Available thresholds keys:\n${available}`,
+	);
+};
+
+// `anchorFile` is the file this run is ABOUT: the linted file for the rule, the
+// config file for the CLI. The canon root is discovered from it, never from
+// process.cwd() — in the editor the cwd is wherever the ESLint server happened to
+// be started, which is not the project the reported file belongs to.
+const normalizeOptions = (opts, anchorFile = null) => {
 	const o = opts && typeof opts === "object" ? opts : {};
 	const rootMarkers = o.rootMarkers || DEFAULT_ROOT_MARKERS;
-	const root = o.root || findRepoRoot(process.cwd(), rootMarkers);
+	const anchor = anchorFile ? findRepoRoot(path.dirname(path.resolve(anchorFile)), rootMarkers) : null;
+	// A consumer project need not be a git checkout: the marker walk can find
+	// nothing, and a rule that then resolves `path.relative(null, …)` dies on the
+	// first file. cwd is the last resort — in a project it IS the root.
+	// Canonicalised: the shared index is keyed by the root, and `/home/…` and
+	// `/var/home/…` are two spellings of one repo (index-cache, canonicalRoot).
+	const root = canonicalRoot(o.root || anchor || findRepoRoot(process.cwd(), rootMarkers) || process.cwd());
+	assertThresholdKeys(o.thresholds);
 
 	return {
 		root,
@@ -96,6 +121,10 @@ const normalizeOptions = (opts) => {
 		// `exportPath` is THE name for "where this rule writes its catalog",
 		// shared by every rule in the family; `catalogPath` is its old name.
 		exportPath: o.exportPath || o.catalogPath || "reports/component-catalog.json",
+		// The overview page this rule writes when the run asks for one
+		// (`pnpm lint:overview` turns it on for the whole workspace). `null` —
+		// the plain `pnpm lint` case — means no page, no report layer loaded.
+		overviewPath: typeof o.overviewPath === "string" && o.overviewPath.length > 0 ? o.overviewPath : null,
 		includeDynamic: o.includeDynamic === true,
 		dynamicCatalog: o.dynamicCatalog || null,
 		dynamicCatalogPath: o.dynamicCatalogPath || "reports/component-catalog-dynamic.json",
@@ -114,7 +143,9 @@ const normalizeOptions = (opts) => {
 		rootMarkers,
 		compareAll: o.compareAll === true,
 		proposeFromLib: o.proposeFromLib === true,
+		index: o.indexPath === undefined ? null : o.indexPath,
 		cache: o.cache !== false,
+		warmIndex: o.warmIndex !== false,
 	};
 };
 
@@ -205,7 +236,6 @@ const loadModule = (file) => {
 	const src = fs.readFileSync(file, "utf8");
 	if (file.endsWith(".json")) return Promise.resolve(JSON.parse(src));
 	if (/^\s*(exports?\s+(default|const|let|var)|import\s)/m.test(src)) {
-		const { pathToFileURL } = require("node:url");
 		return import(pathToFileURL(file).href).catch((esmErr) => {
 			try {
 				return require(file);
@@ -224,7 +254,9 @@ const pickOptions = (v) => {
 	return {};
 };
 
-const isRuleKey = (key) => typeof key === "string" && (key === RULE_NAME || key === RULE_SHORT || key === "component-uniqueness" || key.endsWith("/component-uniqueness"));
+const isRuleKey = (key) =>
+	typeof key === "string" &&
+	(key === RULE_NAME || key === RULE_SHORT || key === "component-uniqueness" || key.endsWith("/component-uniqueness"));
 
 const ruleValue = (rules) => {
 	for (const [key, v] of Object.entries(rules)) {
@@ -313,7 +345,21 @@ const loadRuleOptions = async (dir, explicitFile = null) => {
 const jsonCache = new Map();
 
 const loadJson = (absPath, label) => {
-	if (jsonCache.has(absPath)) return jsonCache.get(absPath).value;
+	// Process-level memo keyed by path + mtime + size. The ESLint rule loads the
+	// catalog on every linted file; re-reading/re-parsing it per file dominated the
+	// per-save cost. A rewrite (refreshCatalog) changes mtime/size, so a stale
+	// entry is never served.
+	let stat = null;
+	try {
+		stat = fs.statSync(absPath);
+	} catch {
+		stat = null;
+	}
+	const hit = jsonCache.get(absPath);
+	// A previous FAILURE is kept while the file is still absent (warn once, not
+	// once per linted file); a success is reused only while mtime+size match.
+	if (hit && !hit.loaded && !stat) return hit.value;
+	if (hit && hit.loaded && stat && hit.mtimeMs === stat.mtimeMs && hit.size === stat.size) return hit.value;
 
 	let entry = { loaded: false, value: null, warned: false };
 	try {
@@ -324,19 +370,22 @@ const loadJson = (absPath, label) => {
 	} catch (err) {
 		entry.value = null;
 		entry.loaded = false;
-		const reason = err && err.code === "ENOENT" ? "file not found" : `could not be read/parsed (${err && err.message ? err.message : err})`;
+		const reason =
+			err && err.code === "ENOENT"
+				? "file not found"
+				: `could not be read/parsed (${err && err.message ? err.message : err})`;
 		if (!entry.warned) {
 			entry.warned = true;
 			const rel = path.isAbsolute(absPath) ? absPath : path.resolve(absPath);
 			console.warn(
 				`[component-uniqueness] ${label} ${reason} at ${rel}. ` +
 					`The ${label} is disabled for this run. ` +
-					`Generate it first (see the package README) or pass it via the rule options.`
+					`Generate it first (see the package README) or pass it via the rule options.`,
 			);
 		}
 	}
 
-	jsonCache.set(absPath, entry);
+	jsonCache.set(absPath, { ...entry, mtimeMs: stat ? stat.mtimeMs : null, size: stat ? stat.size : null });
 	return entry.value;
 };
 

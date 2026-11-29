@@ -1,7 +1,7 @@
 "use strict";
 
-import { pascalWords, GENERIC_WORDS } from "../normalize/words.js";
-import { matchStructure } from "../matcher/structure.js";
+import { pascalWords, GENERIC_WORDS } from "@md-code/component-uniqueness/normalize/words";
+import { matchStructure } from "@md-code/component-uniqueness/matcher/structure";
 
 const DEFAULT_MIN_CLUSTER = 3;
 const MIN_PAIRWISE_STRUCTURE = 0.4;
@@ -59,7 +59,7 @@ const resolveClusterMembers = (group) => {
 	const strong = group.filter((m) => m.decision.confidence >= CANON_CONF_FLOOR);
 	const apps = [...new Map(strong.map((m) => [m.app.name, m.app])).values()];
 	if (apps.length >= 2 && pairwiseAllAbove(apps, MIN_PAIR_FLOOR)) return strong;
-	const dups = strong.filter((m) => m.decision.tier === "duplicate");
+	const dups = strong.filter((m) => m.decision.tier === "error");
 	const dupApps = [...new Map(dups.map((m) => [m.app.name, m.app])).values()];
 
 	return dups.length >= 2 && pairwiseAllAbove(dupApps, MIN_PAIR_FLOOR) ? dups : null;
@@ -78,7 +78,10 @@ const findMissingComponents = (matches, { minCluster = DEFAULT_MIN_CLUSTER } = {
 		if (!members) continue;
 		if (new Set(members.map((m) => m.app.name)).size < minCluster) continue;
 		clusters.push({
-			name: suggestName(members.map((m) => m.app.name), canonName),
+			name: suggestName(
+				members.map((m) => m.app.name),
+				canonName,
+			),
 			canon: group[0].canon,
 			matches: [...members].sort((a, b) => b.decision.confidence - a.decision.confidence),
 		});
@@ -92,9 +95,4 @@ const findMissingComponents = (matches, { minCluster = DEFAULT_MIN_CLUSTER } = {
 	return { clusters, remaining };
 };
 
-export {
-	findMissingComponents,
-	suggestName,
-	DEFAULT_MIN_CLUSTER,
-	MIN_PAIRWISE_STRUCTURE,
-};
+export { findMissingComponents, suggestName, DEFAULT_MIN_CLUSTER, MIN_PAIRWISE_STRUCTURE };

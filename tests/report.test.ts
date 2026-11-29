@@ -5,9 +5,9 @@ import path from "node:path";
 const require = createRequire(import.meta.url);
 const main = require("../dist/main.js");
 const { normalizeOptions, isIgnored } = require("../dist/config.js");
-const whenReady = require("../dist/playgrounds/style-entrypoint.js").whenReady;
-const { SIGNAL, KIND } = require("../dist/constants.js");
-const { SIGNALS, signalOf, kindOf } = require("../dist/report/vocabulary/labels.js");
+const whenReady = require("../dist/playgrounds/style.js").whenReady;
+const { SIGNAL, KIND, KIND_LIST, severityOf } = require("../dist/constants.js");
+const { SIGNALS, signalOf, kindOf, KIND_CHIPS } = require("../dist/report/vocabulary/labels.js");
 const { explain } = require("../dist/report/explain.js");
 const { describeComp } = require("../dist/report/errorTypes/index.js");
 const { collectOverviewData } = require("../dist/report/user-report/data/collect.js");
@@ -24,7 +24,7 @@ const buildConfig = () =>
 		componentsFolder: CANON_ROOTS,
 		rawHtml: true,
 		parts: true,
-		thresholds: { duplicate: 0.4, similar: 0.2 },
+		thresholds: { error: 0.4, warn: 0.2 },
 	});
 
 const buildComp = async () => {
@@ -57,17 +57,30 @@ describe("report vocabulary", () => {
 		expect(signalOf("nope").key).toBe(SIGNAL.Structure);
 	});
 
-	it("colours every kind", () => {
+	it("colours only chip kinds — duplicate/similar are the severity badge", () => {
 		for (const key of Object.values(KIND)) {
-			expect(kindOf(key).color).toMatch(/^#[0-9a-f]{6}$/i);
+			const isChip = key !== KIND.Duplicate && key !== KIND.Similar;
+			expect(kindOf(key).color).toMatch(isChip ? /^#[0-9a-f]{6}$/i : /^$/);
 		}
+		expect(kindOf(KIND.Duplicate).label).toBe("");
+		expect(kindOf(KIND.Similar).label).toBe("");
+		expect(KIND_CHIPS).not.toContain(KIND.Duplicate);
+		expect(KIND_CHIPS).not.toContain(KIND.Similar);
+		expect(KIND_CHIPS).toContain(KIND.Part);
+	});
+
+	it("keeps duplicate/similar in the domain so counting is unchanged", () => {
+		expect(KIND_LIST).toContain(KIND.Duplicate);
+		expect(KIND_LIST).toContain(KIND.Similar);
+		expect(severityOf(KIND.Duplicate)).toBe("error");
+		expect(severityOf(KIND.Similar)).toBe("warn");
 	});
 });
 
 describe("explain", () => {
 	it("turns a decision into one row per signal with a contribution", async () => {
 		const comp = await buildComp();
-		const match = comp.matches.find((m: any) => m.decision.tier === "duplicate");
+		const match = comp.matches.find((m: any) => m.decision.tier === "error");
 		expect(match).toBeTruthy();
 
 		const decision = explain(match.decision);
@@ -93,7 +106,8 @@ describe("describeComp", () => {
 		for (const f of findings) {
 			expect(f.id).toBeTruthy();
 			expect(f.message).toBeTruthy();
-			expect(f.color).toMatch(/^#[0-9a-f]{6}$/i);
+			// duplicate/similar carry no KIND chip — their colour is the severity badge's.
+			if (f.color) expect(f.color).toMatch(/^#[0-9a-f]{6}$/i);
 		}
 	});
 });
@@ -149,7 +163,7 @@ describe("collectOverviewData", () => {
 	});
 
 	it("the structure board pairs interactive elements the way the engine does", async () => {
-		const { rowSim } = await import("../report/user-report/src/domain/snapshot-board");
+		const { rowSim } = await import("@md-code/sections/report/pair-snapshot");
 		// input ↔ button: two controls are the SAME kind of thing (the engine's
 		// interactive rule). Without it a real duplicate showed an empty board.
 		expect(rowSim({ tag: "input" }, { tag: "button" })).toBe(1);
@@ -162,7 +176,7 @@ describe("collectOverviewData", () => {
 		const comp = await buildComp();
 		const config = buildConfig();
 		const data = collectOverviewData({ comp, repoRoot: pluginDir, config, candidates: comp.candidates });
-		const { buildSnapshotBoard } = await import("../report/user-report/src/domain/snapshot-board");
+		const { buildSnapshotBoard } = await import("@md-code/sections/report/pair-snapshot");
 
 		let checked = 0;
 		for (const pair of data.pairs) {
@@ -186,17 +200,16 @@ describe("collectOverviewData", () => {
 		const comp = await buildComp();
 		const config = buildConfig();
 		const data = collectOverviewData({ comp, repoRoot: pluginDir, config, candidates: comp.candidates });
-		const { buildSnapshotBoard } = await import("../report/user-report/src/domain/snapshot-board");
+		const { buildSnapshotBoard } = await import("@md-code/sections/report/pair-snapshot");
 
 		let checked = 0;
 		for (const pair of data.pairs) {
 			const board = buildSnapshotBoard(pair, "structure");
 			if (!board) continue;
 			checked += 1;
-			// L3: the derived columns (snapshot/match) pass their rows as DATA and
-			// never bake "⋯ N lines hidden" text — folding is the board's ONE
-			// reactive `useRowFold`. A baked fold row here leaked fold text into
-			// the show-all state.
+			// L3: derived columns pass their rows as DATA and never bake
+			// "⋯ N lines hidden" text — folding is the board's ONE reactive
+			// `useRowFold`. A baked fold row here leaked fold text into show-all.
 			for (const column of board.columns.filter((c: any) => ["1", "2", "3"].includes(c.id))) {
 				for (const item of column.items ?? []) {
 					expect(/\blines? hidden\b/i.test(String(item.text ?? ""))).toBe(false);

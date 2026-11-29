@@ -1,6 +1,6 @@
 "use strict";
 
-import * as react from "./react.js";
+import * as react from "./react";
 
 const REGISTRY = {
 	react,
@@ -12,4 +12,4 @@ const getFrameworkMatcher = (framework) => {
 	return REGISTRY[key] || react;
 };
 
-export {  getFrameworkMatcher  };
+export { getFrameworkMatcher };

@@ -11,7 +11,21 @@ import { SIGNALS } from "./vocabulary/labels";
 import { PHRASES, fill } from "./vocabulary/phrases";
 import { num, pct, showValue } from "./vocabulary/format";
 import { labelOfEvidence } from "./vocabulary/evidence";
-import { KIND, TIER, TONE } from "../constants";
+import { GATE_LIMITS, KIND, SIGNAL, TIER, TONE, VETO } from "@md-code/component-uniqueness/constants";
+
+// A gate's sentence. The floors are read from the constants so the wording can
+// never quote a number the engine no longer uses.
+const VETO_PHRASES = Object.freeze({
+	[VETO.ThinEvidence]: (vars) => fill(PHRASES.vetoThinEvidence, vars),
+	[VETO.SmallDom]: (vars) => fill(PHRASES.vetoSmallDom, vars),
+});
+
+const vetoText = (veto) => {
+	const phrase = VETO_PHRASES[veto];
+	return phrase
+		? phrase({ pieces: GATE_LIMITS.MIN_EVIDENCE_PIECES, nodes: GATE_LIMITS.MIN_SIGNIFICANT_DOM_NODES })
+		: null;
+};
 
 const chips = (evidence) =>
 	Object.entries(evidence ?? {})
@@ -66,7 +80,12 @@ const explain = (decision) => {
 		});
 	}
 
-	const verdict = decision.tier === TIER.Duplicate ? KIND.Duplicate : decision.tier === TIER.Similar ? KIND.Similar : "none";
+	const verdict = decision.tier === TIER.Error ? KIND.Duplicate : decision.tier === TIER.Warn ? KIND.Similar : "none";
+
+	for (const veto of decision.vetoes ?? []) {
+		const text = vetoText(veto);
+		if (text) why.push({ tone: TONE.Veto, signal: SIGNAL.Structure, text });
+	}
 
 	return {
 		confidence: decision.confidence ?? 0,
@@ -74,14 +93,18 @@ const explain = (decision) => {
 		verdict,
 		thresholds: decision.thresholds ?? {},
 		weights: decision.weights ?? {},
-		vetoes: [],
+		vetoes: decision.vetoes ?? [],
 		signals: rows,
 		why,
 		headline: (() => {
 			const top = [...rows].sort((a, b) => b.contribution - a.contribution)[0];
-			return fill(PHRASES.headline, { confidence: num(decision.confidence), top: top ? top.label : "—", share: pct(top ? top.contribution : 0) });
+			return fill(PHRASES.headline, {
+				confidence: num(decision.confidence),
+				top: top ? top.label : "—",
+				share: pct(top ? top.contribution : 0),
+			});
 		})(),
 	};
 };
 
-export {  explain  };
+export { explain };
