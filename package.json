@@ -45,7 +45,7 @@
     "./*.js": "./dist/*.js"
   },
   "dependencies": {
-    "@md-code/utils": "^0.0.4",
+    "@md-code/utils": "workspace:^",
     "jsdom": "^29.1.1",
     "minimatch": "^9.0.4",
     "remeda": "^2.50.0",
@@ -68,15 +68,15 @@
   },
   "peerDependencies": {
     "eslint": ">=8.40.0",
-    "@md-code/sections": "^0.0.4"
+    "@md-code/sections": "workspace:^"
   },
   "devDependencies": {
     "@emotion/react": "^11.0.0",
     "@emotion/styled": "^11.0.0",
-    "@md-code/components": "^0.0.3",
-    "@md-code/config": "^0.0.1",
-    "@md-code/sections": "^0.0.4",
-    "@md-code/styles": "^0.0.1",
+    "@md-code/components": "workspace:^",
+    "@md-code/config": "workspace:^",
+    "@md-code/sections": "workspace:^",
+    "@md-code/styles": "workspace:^",
     "@mui/icons-material": "^7.0.0",
     "@mui/material": "^7.0.0",
     "@types/node": "^26.6.6",
