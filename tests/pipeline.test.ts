@@ -66,10 +66,12 @@ describe("buildComponentReport", () => {
 		);
 
 		// Counts grew with the merged adversarial fixture: the two app roots
-		// (tests/duplicates + tests/NOT_duplicates) now hold 57 + 108 = 165 files
-		// and the canon roots yield 109 unique components (was 31 files / 29).
-		expect(comp.files).toBe(165);
-		expect(comp.canonCount).toBe(109);
+		// (tests/duplicates + tests/NOT_duplicates) now hold 168 files and the canon
+		// roots yield 111 unique components. `Types.ts` from
+		// tests/NOT_duplicates/string-vs-component adds a file but no component: a
+		// file of strings and type aliases is not a component.
+		expect(comp.files).toBe(168);
+		expect(comp.canonCount).toBe(111);
 
 		const dupMatches = comp.matches.filter((m: any) => m.decision.tier === "error");
 		const dupApps = dupMatches.map((m: any) => m.app.name);

@@ -97,12 +97,77 @@ const assertThresholdKeys = (thresholds) => {
 	);
 };
 
+// An option this rule does not know is a configuration mistake, not a
+// default: silently ignoring it is how a repository ends up with a report whose
+// lanes weigh nothing while the comparator decided on its own defaults.
+const KNOWN_OPTIONS = [
+	"cache",
+	"catalog",
+	"catalogPath",
+	"compareAll",
+	"componentsFolder",
+	"dynamicCatalog",
+	"dynamicCatalogPath",
+	"exclude",
+	"exportPath",
+	"exts",
+	"framework",
+	"ignoreDirs",
+	"include",
+	"includeDynamic",
+	"index",
+	"indexPath",
+	"overviewPath",
+	"parts",
+	"proposeFromLib",
+	"rawHtml",
+	"registry",
+	"registryPath",
+	"root",
+	"rootMarkers",
+	"styleSystem",
+	"thresholds",
+	"tsconfig",
+	"warmIndex",
+	"weights",
+];
+// The lanes a weight may name — the comparator's own list, not a copy of the page's.
+const WEIGHT_KEYS = ["name", "structure", "styles", "behavior", "a11y", "framework"];
+
+const checkOptions = (o: Record<string, unknown>) => {
+	const unknown = Object.keys(o).filter((key) => !KNOWN_OPTIONS.includes(key));
+	if (unknown.length > 0) {
+		throw new Error(
+			`[component-uniqueness] unknown option(s): ${unknown.join(", ")}.\n` +
+				`Known options:\n${KNOWN_OPTIONS.join(", ")}`,
+		);
+	}
+	if (o.weights && typeof o.weights === "object") {
+		const weights = o.weights as Record<string, unknown>;
+		const bad = Object.keys(weights).filter((key) => !WEIGHT_KEYS.includes(key));
+		if (bad.length > 0) {
+			throw new Error(
+				`[component-uniqueness] unknown weights key(s): ${bad.join(", ")}.\n` +
+					`A weight is the say of one lane in the match. Available weights keys:\n${WEIGHT_KEYS.join(", ")}`,
+			);
+		}
+		for (const [lane, value] of Object.entries(weights)) {
+			if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 1) {
+				throw new Error(
+					`[component-uniqueness] weights.${lane} must be a number from 0 to 1 (got ${JSON.stringify(value)}).`,
+				);
+			}
+		}
+	}
+};
+
 // `anchorFile` is the file this run is ABOUT: the linted file for the rule, the
 // config file for the CLI. The canon root is discovered from it, never from
 // process.cwd() — in the editor the cwd is wherever the ESLint server happened to
 // be started, which is not the project the reported file belongs to.
 const normalizeOptions = (opts, anchorFile = null) => {
 	const o = opts && typeof opts === "object" ? opts : {};
+	checkOptions(o);
 	const rootMarkers = o.rootMarkers || DEFAULT_ROOT_MARKERS;
 	const anchor = anchorFile ? findRepoRoot(path.dirname(path.resolve(anchorFile)), rootMarkers) : null;
 	// A consumer project need not be a git checkout: the marker walk can find
@@ -143,7 +208,11 @@ const normalizeOptions = (opts, anchorFile = null) => {
 		rootMarkers,
 		compareAll: o.compareAll === true,
 		proposeFromLib: o.proposeFromLib === true,
-		index: o.indexPath === undefined ? null : o.indexPath,
+		// `index` is the resolved spelling (`indexPath: "off"` → the string `off`),
+		// and a normalized config is fed back in (playgrounds/style.ts calls
+		// `getStyleSystem(opts)` with the object this function returned), so the
+		// round trip must be lossless: accept the resolved key as the input one.
+		index: o.indexPath === undefined ? (typeof o.index === "string" ? o.index : null) : o.indexPath,
 		cache: o.cache !== false,
 		warmIndex: o.warmIndex !== false,
 	};

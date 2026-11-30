@@ -63,9 +63,10 @@ describe("CLI", () => {
 
 		expect(md).toContain("# Component duplicates (component-level funnel)");
 		// Counts grew with the merged adversarial fixture: the two app roots now
-		// hold 57 + 108 = 165 files (one exported component each after unfolding)
-		// and the canon roots 109 unique components (was 31 files / 32 comps / 29).
-		expect(md).toMatch(/Scanned 165 app file\(s\), 165 app component\(s\) against 109 canonical component\(s\)\./);
+		// hold 168 files (one exported component each after unfolding, except a file
+		// of strings and types — see tests/NOT_duplicates/string-vs-component) and
+		// the canon roots 111 unique components.
+		expect(md).toMatch(/Scanned 168 app file\(s\), 167 app component\(s\) against 111 canonical component\(s\)\./);
 		expect(md).toContain("## Error (confidence ≥ error threshold) (");
 		expect(md).toContain("| FullBadgeDup |");
 		expect(md).toContain("| Badge |");
@@ -105,9 +106,9 @@ describe("CLI", () => {
 		]);
 		const md = readReport(report);
 
-		// Canon roots now yield 109 unique components (29 before the adversarial
-		// fixture merged into tests/NOT_duplicates).
-		expect(md).toContain("against 109 canonical component(s)");
+		// Canon roots now yield 111 unique components (109 before the
+		// string-vs-component fixture, 29 before the adversarial fixture merged).
+		expect(md).toContain("against 111 canonical component(s)");
 		expect(md).toContain("## Raw HTML outside canonical packages (");
 		expect(md).toContain("## Partial duplicates (parts) (");
 	}, 60_000);
@@ -164,7 +165,7 @@ describe("CLI", () => {
 		const md = readReport(report);
 
 		// Same merged-fixture counts as the full-pipeline run above.
-		expect(md).toMatch(/Scanned 165 app file\(s\), 165 app component\(s\) against 109 canonical component\(s\)\./);
+		expect(md).toMatch(/Scanned 168 app file\(s\), 167 app component\(s\) against 111 canonical component\(s\)\./);
 		expect(md).toContain("| FullBadgeDup |");
 	}, 60_000);
 

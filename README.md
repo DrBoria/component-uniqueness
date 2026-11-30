@@ -117,6 +117,10 @@ skipped.
 The rule option object is validated against the schema in `index.ts` (`additionalProperties:
 false`). Every key below is accepted; unknown keys are a configuration error.
 
+Every entry point says so, not just the schema: `normalizeOptions` (the CLI and anything that
+loads the options itself) refuses an unknown option key (`[component-uniqueness] unknown option(s): …`), a
+`weights` key that is not a lane (name, structure, styles, behavior, a11y, framework), and a weight outside 0–1.
+
 | Option             | Default                                                  | Notes                                                                                                                                                                                                                                                              |
 | ------------------ | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `root`             | nearest root marker (`.git`) above the linted file       | Repo root. All relative paths resolve against it.                                                                                                                                                                                                                  |
@@ -158,7 +162,7 @@ npx component-uniqueness [flags]
 | `--registry <file>`          | path                                             | `reports/component-registry.json`            | Component registry (report input only)                                                        |
 | `--repo-root <dir>`          | path                                             | auto-detected from the working directory     | Repo root; must agree with the config root                                                    |
 | `--check`                    | —                                                | —                                            | Exit `1` when the catalog on disk differs from a fresh one                                     |
-| `--index-only`               | —                                                | —                                            | Write the catalog and this tool's index sections, then stop                                   |
+| `--index-only`               | —                                                | —                                            | Write this tool's index sections, then stop. The catalog is written only when `--out` is named — a bare warm run leaves nothing behind but the index, and `--files` never writes one |
 | `--report [file]`            | path, optional value                             | `reports/component-duplicates-components.md` | Markdown report of every finding                                                              |
 | `--overview [file]`          | path, optional value                             | `reports/component-overview.html`            | Self-contained interactive HTML page                                                          |
 | `--app-roots a:b`            | colon-separated folder list                      | `.` (whole repo)                             | Where to look for candidates                                                                  |

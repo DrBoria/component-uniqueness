@@ -884,10 +884,15 @@ const main = async () => {
 	if (args.indexOnly) {
 		const pruned = pruneFacts(config, canonFiles);
 		if (pruned && pruned.warning) console.warn(`[component-uniqueness] ${pruned.warning}`);
-		writeCatalog(outPath, final);
+		// THE CATALOG IS WRITTEN ONLY WHEN ASKED FOR (`--out`): a warm run names the
+		// file it wants, and a bare `--index-only` must leave nothing behind but the
+		// index. `--files` is a partial scan and must never clobber a folder-wide
+		// catalog with one file's worth.
+		const writeWarm = Boolean(args.out) && !args.files?.length;
+		if (writeWarm) writeCatalog(outPath, final);
 		const tagCount = new Set(final.map((c) => (c.rootTags || [])[0]).filter(Boolean)).size;
 		console.log(
-			`[component-uniqueness] index-only: wrote ${path.relative(repoRoot, outPath)} (${final.length} component(s), ${tagCount} root tag(s), ${canonFiles.length} file(s) scanned)`,
+			`[component-uniqueness] index-only: wrote ${writeWarm ? path.relative(repoRoot, outPath) : "(index only: no catalog written)"} (${final.length} component(s), ${tagCount} root tag(s), ${canonFiles.length} file(s) scanned)`,
 		);
 		const compacted = compactIndex({ root: config.root, option: config.index });
 		if (compacted && compacted.warning) console.warn(`[component-uniqueness] ${compacted.warning}`);
