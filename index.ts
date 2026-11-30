@@ -93,6 +93,9 @@ const createRule = (severityTarget) => {
 						},
 						tsconfig: { type: "string" },
 						weights: { type: "object" },
+						// The heap this tool plans for, in MB (default 512): it decides WHEN a run
+						// flushes to the index and says so on stderr, never what it finds.
+						memoryBudget: { type: "number" },
 						thresholds: { type: "object" },
 						componentsFolder: { type: "array" },
 						compareAll: { type: "boolean" },

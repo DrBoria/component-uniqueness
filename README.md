@@ -143,6 +143,7 @@ loads the options itself) refuses an unknown option key (`[component-uniqueness]
 | `indexPath`        | `.turbo/md-code/file-index.jsonl`                        | The shared file index the per-file parser facts are read from and written to, relative to `root` (or absolute). `off` disables it and parses every file on every run                                                                                                 |
 | `cache`            | `true`                                                   | Maintain the catalog automatically on every lint (self-catalog). `false` only reads the catalog from disk                                                                                                                                                           |
 | `warmIndex`        | `true`                                                   | On a cold index, ask for one detached `scripts/index-warm.mjs` run. `false` never asks                                                                                                                                                                              |
+| `memoryBudget`     | `512`                                                    | The heap a run may use, in megabytes. When it is close to that number the run says so on stderr and settles its work against the budget instead of the process limit — one line per phase (`component-uniqueness: flushed at 411 MB of 512 (page) above budget=512MB`). A budget, never a `--max-old-space-size` argument: the run measures itself against this number whatever the process was started with |
 | `compareAll`       | `false`                                                  | Compare every candidate with every canonical folder, not only with the folders to its left                                                                                                                                                                         |
 | `proposeFromLib`   | `false`                                                  | Add a `libHint` to a finding when an installed dependency already exports the equivalent ("use `Button` from …")                                                                                                                                                    |
 | `includeDynamic`   | `false`                                                  | Accepted for compatibility with older configs; **no effect** in 0.3.0                                                                                                                                                                                              |
@@ -248,6 +249,21 @@ all fall back to parsing, and the run's findings and catalog are the same either
   checkout or another build, or a lock held by a parallel run leaves the run on its cold
   path; the findings are the same. `indexPath` does not change what is found — `thresholds`,
   `weights`, `rawHtml` and `parts` do, and they are not part of the cache key.
+
+### Index and memory
+
+The index is also what lets a run of any size stay inside a fixed heap, and the order is the
+same for the three `md-code` uniqueness tools:
+
+- **Facts go to the index, one file at a time.** A file is parsed, its components are written
+  to that file's own record, and the tree is never held whole: the walk keeps one file's
+  facts, not the repository's.
+- **The budget is a flush trigger.** The run measures itself against `memoryBudget` (the heap
+  Node was given, if no budget is configured); when it is close to that number it says so on
+  stderr and settles its work against the budget rather than the process limit — one line per
+  phase, not a wall of them.
+- **Nothing here changes what is found**: the index is a cache, so a warm run and a cold run
+  produce the same components and the same findings.
 
 The self-catalog keeps the *catalog* fresh the same way: on every lint the rule walks
 `componentsFolder`, re-parses only the files whose mtime+size changed (per-file cache in

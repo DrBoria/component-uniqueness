@@ -39,6 +39,7 @@ import * as dropSameImport from "./filter/same-import";
 import { findMissingComponents } from "./filter/missing-component";
 import { namesSig, pruneFacts, sectionFor, SECTION_NAMES, SECTION_RECORDS } from "./index-facts";
 import { canonicalRoot, compactIndex } from "@md-code/utils/node/index-cache";
+import { heapBudget, heapUsedMb, nearLimit, reportMemory } from "@md-code/utils/node/memory";
 import type { Json } from "@md-code/utils/node/index-cache";
 import { renderComponentReport } from "./report";
 import * as log from "./logger";
@@ -636,6 +637,17 @@ const stageLog = (enabled) => {
 	};
 };
 
+// ONE LINE, ONLY WHEN IT MATTERS: the budget (rule option `memoryBudget`, else the heap
+// the process was given) and how much of it this phase holds. Reported through the shared
+// memory module so all three tools say the same sentence in the same shape.
+const memoryCheck = (config, phase, file = null, counts = null) => {
+	const limitMb = heapBudget(config.memoryBudget);
+	const numbers = { usedMb: heapUsedMb(), limitMb };
+	if (!nearLimit(numbers)) return null;
+
+	return reportMemory({ ...numbers, tool: "component-uniqueness", phase, file, counts });
+};
+
 // The interactive overview (`--overview`): the same findings the markdown report
 // prints, drawn side-by-side on code-diff. Required lazily so the ESLint rule
 // never pulls in esbuild / React.
@@ -643,6 +655,7 @@ const writeOverviewFor = (comp, outFlag, repoRoot, config) => {
 	const { collectOverviewData, writeOverview } = lazyRequire("./report/user-report");
 	const data = collectOverviewData({ comp, repoRoot, config, candidates: comp.candidates ?? [] });
 	const outPath = path.isAbsolute(outFlag) ? outFlag : path.resolve(repoRoot, outFlag);
+	memoryCheck(config, "page", path.relative(repoRoot, outPath), { findings: data.findings.length });
 	const written = writeOverview(data, outPath);
 	console.log(
 		`[component-uniqueness] wrote overview ${path.relative(process.cwd(), written.path)} (${data.findings.length} finding(s), ${Math.round(written.bytes / 1024)} kB)`,
@@ -831,6 +844,7 @@ const main = async () => {
 				loadRegistry(config),
 				(loadCatalog(config) || {}).components || [],
 			);
+			memoryCheck(config, "match", null, { components: comp.matches.length });
 			if (reportPath) {
 				fs.mkdirSync(path.dirname(reportPath), { recursive: true });
 				fs.writeFileSync(reportPath, renderComponentReport(comp, args.verbose));
