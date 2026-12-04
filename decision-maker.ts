@@ -3,7 +3,8 @@
 import { tokensOf } from "./matcher/a11y";
 import { NON_SEMANTIC_TAGS } from "./normalize/dom";
 import { DUPLICATE_GATES, GATE_LIMITS, SIMILAR_GATES, VETO } from "./constants";
-import { hasEnoughEvidence, significantDomNodeCount, structureMass, structureMeasured } from "./evidence";
+import { significantDomNodeCount, structureMass, structureMeasured } from "./evidence";
+import { atLeast, clamp01 } from "@md-code/utils/math";
 
 const DEFAULT_WEIGHTS = {
 	name: 0.1,
@@ -18,8 +19,6 @@ const DEFAULT_THRESHOLDS = {
 	error: 0.4,
 	warn: 0.2,
 };
-
-const clamp01 = (x) => Math.max(0, Math.min(1, x));
 
 const resolveWeights = (opts) => {
 	const w = (opts && opts.weights) || {};
@@ -100,7 +99,7 @@ const decide = (candidate, canon, ctx) => {
 	const mass = structureMass(structureEvidence);
 	const vetoes = [];
 	if (tooSmall) vetoes.push(VETO.SmallDom);
-	if (structureMeasured(structureEvidence) && !hasEnoughEvidence(mass, GATE_LIMITS.MIN_EVIDENCE_PIECES))
+	if (structureMeasured(structureEvidence) && !atLeast(mass, GATE_LIMITS.MIN_EVIDENCE_PIECES))
 		vetoes.push(VETO.ThinEvidence);
 	const canDuplicate = !vetoes.some((veto) => DUPLICATE_GATES.includes(veto));
 	const canBeSimilar = !vetoes.some((veto) => SIMILAR_GATES.includes(veto));

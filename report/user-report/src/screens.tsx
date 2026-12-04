@@ -4,7 +4,6 @@
 import {
 	FindingsTable,
 	FolderBrowser,
-	GroupBrowser,
 	PairBrowser,
 	SummaryBoard,
 	buildHref,
@@ -15,6 +14,7 @@ import { KIND_TILES } from "@md-code/component-uniqueness/report/vocabulary/labe
 import React from "react";
 
 import { CLI_NOTE, engine, snapshotDeps } from "./engines";
+import { GroupTable, PartTable } from "./tables";
 import { MODES, comparedNote, statsOf, statusOf, verdictNote } from "./vocabulary";
 
 export interface ReportScreenProps {
@@ -52,18 +52,9 @@ export const ReportScreen = ({ tab, params, data }: ReportScreenProps) => {
 				/>
 			);
 		case "groups":
-			return (
-				<GroupBrowser
-					data={data}
-					params={params}
-					statusOf={statusOf}
-					memberWord="component(s)"
-					modes={MODES}
-					engine={engine}
-					snapshotDeps={snapshotDeps}
-					cliNote={CLI_NOTE}
-				/>
-			);
+			return <GroupTable data={data} />;
+		case "parts":
+			return <PartTable data={data} />;
 		case "pair":
 			return (
 				<PairBrowser

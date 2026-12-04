@@ -1,7 +1,7 @@
 "use strict";
 
 import { createRequire } from "node:module";
-import { normalizeOptions } from "@md-code/component-uniqueness/config";
+import { resolveFramework } from "@md-code/component-uniqueness/config/paths";
 import { buildStylesheet } from "./style";
 import { buildStyledResolver } from "@md-code/component-uniqueness/normalize/resolver";
 
@@ -32,7 +32,7 @@ const getPlayground = (framework) => {
 	return cache.get(key);
 };
 
-const getFramework = (opts) => normalizeOptions(opts).framework;
+const getFramework = (opts) => resolveFramework(opts?.framework);
 
 const parseComponents = (fileAbs, canonicalNames, opts) => {
 	const pg = getPlayground(getFramework(opts));

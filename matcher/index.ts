@@ -6,9 +6,9 @@ import { matchStructure, structureScoreUpperBound } from "./structure";
 import { matchStyles } from "./styles";
 import { matchBehavior } from "./behavior";
 import { matchA11y, tokensOf } from "./a11y";
-import { applicableOf, clamp01, resolveThresholds, resolveWeights } from "../decision-maker";
-import { GATE_LIMITS } from "../constants";
-import { significantDomNodeCount } from "../evidence";
+import { applicableOf, clamp01, resolveThresholds, resolveWeights } from "@md-code/component-uniqueness/decision-maker";
+import { GATE_LIMITS } from "@md-code/component-uniqueness/constants";
+import { significantDomNodeCount } from "@md-code/component-uniqueness/evidence";
 
 const restrictTo = (candidate, canon) => {
 	const events = new Set(candidate.framework.events);
@@ -59,7 +59,7 @@ const matchSignals = (candidate, canon, ctx) => {
 	const weights = resolveWeights(ctx || {});
 	const thresholds = resolveThresholds(ctx || {});
 	const floor = Math.min(thresholds.error, thresholds.warn);
-	const tooSmall = significantDomNodeCount(candidate.dom && candidate.dom.tree) < GATE_LIMITS.MIN_SIGNIFICANT_DOM_NODES;
+	const tooSmall = significantDomNodeCount(candidate.dom?.tree) < GATE_LIMITS.MIN_SIGNIFICANT_DOM_NODES;
 	const inapplicable =
 		!tooSmall && candidate.partial ? SIGNAL_ORDER.filter((key) => applicableOf(candidate)[key] === false) : [];
 	const bound = createStagedBound({ weights, floor, inapplicable });

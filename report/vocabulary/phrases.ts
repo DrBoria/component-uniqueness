@@ -13,7 +13,6 @@ const fill = (template, vars) =>
 const PHRASES = {
 	// ── Verdicts ────────────────────────────────────────────────────────────
 	duplicate: "{left} duplicates canonical {right} — {confidence} confidence. Use the canonical component instead.",
-	similar: "{left} looks like canonical {right}, but not closely enough to call it a copy — {confidence}.",
 	missing:
 		"{count} distinct components all matched canonical {right}. A shared component is likely missing — weakest link {confidence}.",
 	rawHtml: "Raw <{tag}> outside the canonical packages — replace with {right}.",
@@ -34,7 +33,7 @@ const PHRASES = {
 	// ── Gates: why a high score stopped short of a tier ─────────────────────
 	vetoThinEvidence:
 		"Too little evidence: the pair matched with fewer than {pieces} independent DOM pieces, and one or two repeating matched elements can never make a duplicate.",
-	vetoSmallDom: "The candidate has fewer than {nodes} real DOM nodes — too small a thing to be a copy of a component.",
+	vetoSmallDom: "The local component has fewer than {nodes} real DOM nodes — too small a thing to be a copy of a component.",
 	fixUseCanonical: "Replace `{left}` with `{right}` from `{path}` — they are the same component.",
 	fixExtractComponent: "Extract a shared component for this group and have all {count} use it.",
 	fixReplaceRawHtml: "Replace the raw <{tag}> with `{right}` from `{path}`.",

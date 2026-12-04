@@ -1,7 +1,7 @@
 "use strict";
 
 import { createRequire } from "node:module";
-import { normalizeOptions } from "@md-code/component-uniqueness/config";
+import { resolveStyleSystem } from "@md-code/component-uniqueness/config/paths";
 import { cssTextToStyles, styleObjectToText, mergeProfiles } from "@md-code/component-uniqueness/normalize/style";
 
 // Style playgrounds pull in tailwind/scss compilers: load on demand.
@@ -25,7 +25,7 @@ const getPlayground = (styleSystem) => {
 	return cache.get(key);
 };
 
-const getStyleSystem = (opts) => normalizeOptions(opts).styleSystem;
+const getStyleSystem = (opts) => resolveStyleSystem(opts?.styleSystem);
 
 const normalizeStyles = async (className, styleObj, opts, label) => {
 	const pg = getPlayground(getStyleSystem(opts));

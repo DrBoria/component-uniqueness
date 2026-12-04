@@ -1,0 +1,9 @@
+{
+	"compilerOptions": {
+		"baseUrl": ".",
+		"jsx": "preserve",
+		"paths": {
+			"@md-code/components/loading": ["canon/a.tsx"]
+		}
+	}
+}

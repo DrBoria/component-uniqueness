@@ -1,10 +1,11 @@
 // The page's screens, declared ONCE: the key the address bar names, the label the
 // tab strip shows, and whether the tab is a top-level entry.
 //
-// THREE tabs, because there are three questions worth an entry: what the run
-// concluded (summary), where it is (by folder), which rows are worth opening
-// (findings). "By similarity" and the single pair stay reachable pages without a
-// tab of their own.
+// FIVE tabs: what the run concluded (summary), where it is (by folder), which rows
+// are worth opening (findings), which components copy one another (groups of
+// duplicates) and which fragments are slices of a canonical component (partials).
+// The single pair stays a reachable page without a tab of its own — the Summary's
+// group list and every group row link to it.
 
 export interface Route {
 	key: string;
@@ -17,7 +18,8 @@ export const ROUTES: readonly Route[] = [
 	{ key: "summary", label: "Summary" },
 	{ key: "folders", label: "By folder" },
 	{ key: "findings", label: "Findings" },
-	{ key: "groups", label: "By similarity", nav: false },
+	{ key: "groups", label: "Group of duplicates" },
+	{ key: "parts", label: "Partials" },
 	{ key: "pair", label: "Pair", nav: false },
 ];
 

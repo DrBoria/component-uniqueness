@@ -15,17 +15,18 @@ import { DEFAULT_WEIGHTS, DEFAULT_THRESHOLDS } from "@md-code/component-uniquene
 import { describeComp } from "@md-code/component-uniqueness/report/errorTypes/index";
 import { findingText } from "@md-code/component-uniqueness/report/cli-report";
 import { SIGNALS } from "@md-code/component-uniqueness/report/vocabulary/labels";
-import { buildGroups } from "./groups";
+import { buildClusters, buildGroups } from "./groups";
 import { buildFolders } from "./folders";
 import * as source from "./source";
 import { analyze } from "@md-code/component-uniqueness/report/matchers/index";
 import { linksBySignal } from "./links";
 import { snapshotOf } from "./snapshot";
-import { KIND } from "@md-code/component-uniqueness/constants";
+import { signOf } from "./signs";
+import { KIND, SIDE, TIER } from "@md-code/component-uniqueness/constants";
 
-// A pair (duplicate/similar) and a copied part are shown side-by-side; a missing
+// A pair (`duplicate`) and a copied part are shown side-by-side; a missing
 // cluster, raw-html element and filtered-out pair are informational rows.
-const DIFFABLE = new Set([KIND.Duplicate, KIND.Similar, KIND.Part]);
+const DIFFABLE = new Set([KIND.Duplicate, KIND.Part]);
 
 const abs = (repoRoot, relPath) => (path.isAbsolute(relPath) ? relPath : path.resolve(repoRoot, relPath));
 
@@ -82,23 +83,90 @@ const countBy = (findings, key) => {
 	return [...map.entries()].map(([value, count]) => ({ value, count }));
 };
 
+// A cluster is a group, not a list of pairs, but every member of it still has a
+// diff: the member against the canonical it copies. Those pairs are built here so
+// a group row can open the code of any member — they never become findings, so
+// the table still holds exactly the verdicts the rule reports.
+const clusterPairId = (match) =>
+	`cluster:${match.app?.path ?? match.app?.sourceFile ?? ""}#${match.app?.name ?? ""}=>${match.canon?.path ?? match.canon?.sourceFile ?? ""}#${match.canon?.name ?? ""}`;
+
+const findingOfClusterMatch = (match) => {
+	const tier = match.tier ?? match.decision?.tier ?? null;
+	const side = (entity, entitySide) => ({
+		name: entity?.name ?? null,
+		path: entity?.path ?? entity?.sourceFile ?? null,
+		line: entity?.line ?? null,
+		endLine: entity?.endLine ?? null,
+		side: entitySide,
+	});
+
+	return {
+		id: clusterPairId(match),
+		kind: KIND.Duplicate,
+		left: side(match.app, SIDE.App),
+		right: side(match.canon, SIDE.Canon),
+		confidence: match.decision?.confidence ?? null,
+		tier,
+		evidence: { engine: match.decision ?? null, reason: match.reason },
+	};
+};
+
 const collectOverviewData = ({ comp, repoRoot, config = {}, candidates = [], generatedAt }: any) => {
 	const findings = describeComp(comp);
+	// THE TABLE SHOWS WHAT THE RULE SHOWS. Every pair verdict (the kind is
+	// `duplicate`) becomes a diagnostic on the app component's line; a filtered-out
+	// pair, a cluster and a copied part stay counters on the summary. Keeping the
+	// table to the verdicts is what makes it agree, row for row, with
+	// `eslint --format json` on the same folder.
+	const rows = findings.filter((finding) => finding.kind === KIND.Duplicate);
 	const candidateMap = new Map(candidates.map((c) => [`${c.path}#${c.name}`, c]));
 
 	const pairs = [];
 	const pairsById = new Map();
-	for (const finding of findings) {
+	for (const finding of rows) {
 		if (!DIFFABLE.has(finding.kind)) continue;
 		const pair = buildPair({ finding, repoRoot, candidates: candidateMap });
 		if (!pair) continue;
 		pairs.push(pair);
 		pairsById.set(finding.id, pair.findingId);
 	}
-	const withPair = findings.map((finding) => ({ ...finding, hasPair: pairsById.has(finding.id) }));
+	const withPair = rows.map((finding) => ({ ...finding, hasPair: pairsById.has(finding.id) }));
 	withPair.sort((a, b) => (b.confidence ?? 0) - (a.confidence ?? 0));
 
-	const groups = buildGroups(withPair);
+	// The group table has two sources: the engine's clusters (locals that copied one
+	// canon without asking it) and the connected pair graph (verdicts that already
+	// found each other). Both are "groups of duplicates" to a reader, and neither
+	// can overlap the other — a cluster's matches are removed from the pair list.
+	const clusterPairsById = new Map();
+	for (const cluster of comp.missingClusters ?? []) {
+		for (const match of cluster.matches ?? []) {
+			const finding = findingOfClusterMatch(match);
+			const pair = buildPair({ finding, repoRoot, candidates: candidateMap });
+			if (!pair) continue;
+			pairs.push(pair);
+			clusterPairsById.set(finding.id, pair.findingId);
+		}
+	}
+
+	const clusterGroups = buildClusters(comp.missingClusters, (match) => clusterPairsById.get(clusterPairId(match)) ?? null);
+	const groups = [...clusterGroups, ...buildGroups(withPair)].sort(
+		(a, b) => b.count - a.count || (b.maxConfidence ?? 0) - (a.maxConfidence ?? 0) || a.name.localeCompare(b.name),
+	);
+
+	// The Partials tab: one row per copied part (a local fragment that is a slice of
+	// a canonical component). The engine finds none yet for this tool, so the list is
+	// empty and the tab says "0" instead of failing.
+	const parts = findings
+		.filter((finding) => finding.kind === KIND.Part)
+		.map((finding) => ({
+			id: finding.id,
+			a: finding.left ?? null,
+			b: finding.right ?? null,
+			confidence: finding.confidence ?? null,
+			tier: finding.tier ?? null,
+			sign: signOf(finding.evidence?.engine ?? finding.decision ?? null),
+		}));
+
 	const folders = buildFolders(withPair);
 	const folderCount = (node) => 1 + node.children.reduce((sum, child) => sum + folderCount(child), 0);
 	const roots = new Set(findings.map((f) => (f.left?.path ?? "").split("/")[0]).filter(Boolean));
@@ -112,7 +180,6 @@ const collectOverviewData = ({ comp, repoRoot, config = {}, candidates = [], gen
 			repoRoot,
 			repoName: path.basename(repoRoot),
 			generatedAt: generatedAt ?? new Date().toISOString(),
-			scanRoots: config.componentsFolder ?? [],
 			weights,
 			thresholds,
 			filesScanned: comp.files ?? 0,
@@ -122,12 +189,12 @@ const collectOverviewData = ({ comp, repoRoot, config = {}, candidates = [], gen
 		},
 		stats: {
 			findings: withPair.length,
-			duplicates: withPair.filter((f) => f.kind === KIND.Duplicate).length,
-			similar: withPair.filter((f) => f.kind === KIND.Similar).length,
-			missing: withPair.filter((f) => f.kind === KIND.Missing).length,
-			rawHtml: withPair.filter((f) => f.kind === KIND.RawHtml).length,
-			parts: withPair.filter((f) => f.kind === KIND.Part).length,
-			dropped: withPair.filter((f) => f.kind === KIND.Dropped).length,
+			duplicates: withPair.filter((f) => f.tier === TIER.Error).length,
+			warnings: withPair.filter((f) => f.tier === TIER.Warn).length,
+			missing: findings.filter((f) => f.kind === KIND.Missing).length,
+			rawHtml: findings.filter((f) => f.kind === KIND.RawHtml).length,
+			parts: findings.filter((f) => f.kind === KIND.Part).length,
+			dropped: findings.filter((f) => f.kind === KIND.Dropped).length,
 			pairs: pairs.length,
 			groups: groups.length,
 			folders: folderCount(folders),
@@ -137,6 +204,7 @@ const collectOverviewData = ({ comp, repoRoot, config = {}, candidates = [], gen
 		findings: withPair,
 		pairs,
 		groups,
+		parts,
 		folders,
 		decisions: { weights, thresholds },
 	};

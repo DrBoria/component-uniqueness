@@ -1,5 +1,7 @@
 "use strict";
 
+import { jaccard } from "@md-code/utils/collection";
+
 // ── ACCESSIBILITY MATCH · what a screen reader ANNOUNCES ────────────────────
 //
 // Two components are accessibility duplicates when a screen reader announces
@@ -42,14 +44,6 @@ const tokensOf = (c, kind) => {
 		if (classify(t) === kind) s.add(String(t).toLowerCase());
 	}
 	return s;
-};
-
-const jaccard = (a, b) => {
-	if (a.size === 0 || b.size === 0) return 0;
-	let inter = 0;
-	for (const t of a) if (b.has(t)) inter += 1;
-	const union = a.size + b.size - inter;
-	return union === 0 ? 0 : inter / union;
 };
 
 // ── The semantic surface: one entry per ANNOUNCED node ─────────────────────
@@ -312,7 +306,7 @@ const matchA11y = (candidate, canon) => {
 	const candT = tokensOf(candidate, "testid");
 	const canonT = tokensOf(canon, "testid");
 
-	const testSim = jaccard(candT, canonT);
+	const testSim = jaccard([...candT], [...canonT]);
 
 	// The semantic comparison when both sides have an expanded tree AND BOTH
 	// carry explicit accessibility markup (role / aria-* tokens). A component
@@ -331,7 +325,7 @@ const matchA11y = (candidate, canon) => {
 		a11ySim = alignScore(candAnn, canonAnn).score;
 		form = "semantic";
 	} else {
-		a11ySim = jaccard(candA, canonA);
+		a11ySim = jaccard([...candA], [...canonA]);
 		form = "tokens";
 	}
 

@@ -1,0 +1,7 @@
+{
+	"findings": [
+		{ "path": "b.tsx", "line": 45, "code": "partDuplicate" },
+		{ "path": "c.tsx", "line": 33, "code": "partDuplicate" }
+	],
+	"groups": []
+}

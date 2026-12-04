@@ -8,9 +8,19 @@
 import { describeComp } from "./errorTypes";
 import { TIER_LABEL, signalOf } from "./vocabulary/labels";
 import { describe as describeMatchers } from "./matchers";
-import { KIND, TONE, TIER, severityOf } from "@md-code/component-uniqueness/constants";
+import { KIND, TONE, TIER } from "@md-code/component-uniqueness/constants";
 
 const loc = (p) => (p?.line ? `\`${p.path}:${p.line}\`` : `\`${p?.path ?? "—"}\``);
+
+// THE SIGN A FINDING CARRIES is the STRONGEST signal of the match — the highest
+// score — never the heaviest weight.
+const topSignalOf = (decision) => {
+	const rows = decision?.signals ?? [];
+	const applied = rows.filter((signal) => signal.applied);
+	const pool = applied.length > 0 ? applied : rows;
+
+	return pool.reduce((best, signal) => (signal.score > best.score ? signal : best), pool[0] ?? null);
+};
 
 const table = (headers, rows) => {
 	const lines = [];
@@ -56,9 +66,7 @@ const findingBlock = (f, candidates = new Map()) => {
 
 // The whole console entry for one finding, as a single string.
 const findingText = (f, candidates = new Map()) => {
-	const top = f.decision
-		? f.decision.signals.reduce((best, s) => (s.contribution > best.contribution ? s : best), f.decision.signals[0])
-		: null;
+	const top = topSignalOf(f.decision);
 	const head = [
 		`\`${f.id}\``,
 		`${f.left?.name ?? "—"}  ${loc(f.left)}  →  ${f.right?.name ?? "—"}  ${loc(f.right)}`,
@@ -70,7 +78,11 @@ const findingText = (f, candidates = new Map()) => {
 };
 
 const renderHeader = (comp, findings) => {
-	const count = (kind) => findings.filter((f) => f.kind === kind).length;
+	// The KIND is the geometry; the two numbers are the TIERS (error / warn).
+	// "similar component(s)" is the sentence the sheet's totals regex reads, so the
+	// literal words stay: they name the WARN tier, not a kind.
+	const byTier = (tier) => findings.filter((f) => f.kind === KIND.Duplicate && f.tier === tier).length;
+	const byKind = (kind) => findings.filter((f) => f.kind === kind).length;
 	const missingMembers = findings
 		.filter((f) => f.kind === KIND.Missing)
 		.reduce((n, f) => n + (f.members?.length ?? 0), 0);
@@ -82,12 +94,12 @@ const renderHeader = (comp, findings) => {
 	);
 	lines.push("");
 	const parts = [
-		`Found ${count(KIND.Duplicate)} duplicate component(s) and ${count(KIND.Similar)} similar component(s)`,
+		`Found ${byTier(TIER.Error)} duplicate component(s) and ${byTier(TIER.Warn)} similar component(s)`,
 		missingMembers > 0
-			? `, plus ${missingMembers} component(s) grouped under ${count(KIND.Missing)} potentially missing component(s)`
+			? `, plus ${missingMembers} component(s) grouped under ${byKind(KIND.Missing)} potentially missing component(s)`
 			: "",
-		count(KIND.RawHtml) > 0 ? `, plus ${count(KIND.RawHtml)} raw-html element(s)` : "",
-		count(KIND.Part) > 0 ? `, plus ${count(KIND.Part)} copied part(s)` : "",
+		byKind(KIND.RawHtml) > 0 ? `, plus ${byKind(KIND.RawHtml)} raw-html element(s)` : "",
+		byKind(KIND.Part) > 0 ? `, plus ${byKind(KIND.Part)} copied part(s)` : "",
 	];
 	lines.push(`${parts.filter(Boolean).join("")}.`);
 	lines.push("");
@@ -106,9 +118,7 @@ const verdictRows = (rows) =>
 		`${f.right?.name ?? "—"}`,
 		loc(f.right),
 		`${f.confidence != null ? f.confidence.toFixed(2) : "—"}`,
-		f.decision
-			? `${f.decision.signals.reduce((top, s) => (s.contribution > top.contribution ? s : top), f.decision.signals[0]).label}`
-			: "—",
+		topSignalOf(f.decision)?.label ?? "",
 		f.fix?.text ?? "",
 	]);
 
@@ -116,10 +126,12 @@ const verdictRows = (rows) =>
 // lines (Structure / Styles / Behavior / Accessibility / Framework / Name) — the
 // same per-tab detail the page draws, so a confidence is checkable in a terminal.
 const renderTier = (tier, findings, candidates) => {
-	const rows = findings.filter((f) => f.kind === tier).sort((a, b) => (b.confidence ?? 0) - (a.confidence ?? 0));
+	const rows = findings
+		.filter((f) => f.kind === KIND.Duplicate && f.tier === tier)
+		.sort((a, b) => (b.confidence ?? 0) - (a.confidence ?? 0));
 	if (rows.length === 0) return [];
 	const lines = [];
-	lines.push(`## ${TIER_LABEL[severityOf(tier)]} (${rows.length})`);
+	lines.push(`## ${TIER_LABEL[tier]} (${rows.length})`);
 	lines.push("");
 	lines.push(
 		...table(
@@ -228,7 +240,7 @@ const renderComponentReport = (comp, verbose = false) => {
 	const candidates = new Map((comp.candidates ?? []).map((c) => [`${c.path}#${c.name}`, c]));
 	const lines = [];
 	lines.push(...renderHeader(comp, findings));
-	for (const tier of [KIND.Duplicate, KIND.Similar]) lines.push(...renderTier(tier, findings, candidates));
+	for (const tier of [TIER.Error, TIER.Warn]) lines.push(...renderTier(tier, findings, candidates));
 	lines.push(...renderMissing(findings));
 	lines.push(...renderRawHtml(findings));
 	lines.push(...renderParts(findings));

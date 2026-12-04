@@ -29,6 +29,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import * as crypto from "node:crypto";
 
+import { libRegistryBudget } from "@md-code/component-uniqueness/report/notices";
+
 const MAX_LIBS = 80;
 const MAX_EXPORTS_PER_LIB = 2000;
 const BUDGET_MS = 30000;
@@ -291,7 +293,7 @@ const buildLibRegistry = (root) => {
 		// memory, the next lint simply rebuilds it.
 	}
 
-	if (budgetHit) console.warn("[lib-registry] budget exhausted, remaining libs will be parsed on the next lint");
+	if (budgetHit) console.warn(libRegistryBudget(root));
 	return new Map(Object.entries(libs));
 };
 

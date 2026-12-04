@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+
 import { defineConfig } from "vitest/config";
 
 // The overview SPA (report/user-report/src) uses extensionless imports that

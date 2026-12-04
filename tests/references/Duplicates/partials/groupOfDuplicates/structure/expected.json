@@ -1,0 +1,8 @@
+{
+	"findings": [
+		{ "path": "b.tsx", "line": 45, "code": "partDuplicate" },
+		{ "path": "c.tsx", "line": 41, "code": "partDuplicate" },
+		{ "path": "d.tsx", "line": 37, "code": "partDuplicate" }
+	],
+	"groups": [{ "members": ["canon/a.tsx", "b.tsx", "c.tsx", "d.tsx"] }]
+}

@@ -10,7 +10,6 @@ import { CODE, KIND } from "@md-code/component-uniqueness/constants";
 
 const CODES = {
 	[CODE.Duplicate]: { kind: KIND.Duplicate, sentence: (p) => fill(PHRASES.duplicate, p) },
-	[CODE.Similar]: { kind: KIND.Similar, sentence: (p) => fill(PHRASES.similar, p) },
 	[CODE.Missing]: { kind: KIND.Missing, sentence: (p) => fill(PHRASES.missing, p) },
 	[CODE.RawHtml]: { kind: KIND.RawHtml, sentence: (p) => fill(PHRASES.rawHtml, p) },
 	[CODE.Part]: { kind: KIND.Part, sentence: (p) => fill(PHRASES.part, p) },

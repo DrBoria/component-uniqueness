@@ -2,7 +2,7 @@
   "name": "@md-code/component-uniqueness",
   "version": "0.3.3",
   "private": false,
-  "description": "ESLint rule and CLI that find duplicate components, raw HTML that should be a canonical component, and copied parts of components, by comparing structure, CSS, behavior, accessibility and framework profile.",
+  "description": "ESLint rule that finds application components duplicating canonical components from the shared folders, by comparing structure, CSS, behavior, accessibility and framework profile.",
   "license": "Apache-2.0",
   "author": "DrBoria <dr.boria@gmail.com>",
   "bugs": {
@@ -21,13 +21,10 @@
     "url": "git+https://github.com/DrBoria/component-uniqueness.git"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=22.13.0"
   },
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
-  "bin": {
-    "component-uniqueness": "dist/main.js"
-  },
   "files": [
     "dist/",
     "README.md",
@@ -36,10 +33,15 @@
   "exports": {
     ".": "./dist/index.js",
     "./plugin": "./dist/index.js",
-    "./config": "./dist/config.js",
+    "./rule": "./dist/rule.js",
+    "./config/defaults": "./dist/config/defaults.js",
+    "./config/paths": "./dist/config/paths.js",
+    "./matcher": "./dist/matcher/index.js",
+    "./matcher/framework": "./dist/matcher/framework/index.js",
+    "./report/user-report": "./dist/report/user-report/index.js",
+    "./report/user-report/data": "./dist/report/user-report/data.js",
     "./report": "./dist/report/index.js",
     "./evidence": "./dist/evidence/index.js",
-    "./logger": "./dist/logger/index.js",
     "./package.json": "./package.json",
     "./*": "./dist/*.js",
     "./*.js": "./dist/*.js"
@@ -47,7 +49,6 @@
   "dependencies": {
     "@md-code/utils": "workspace:^",
     "jsdom": "^29.1.1",
-    "minimatch": "^9.0.4",
     "remeda": "^2.50.0",
     "tailwindcss": "^4.3.3",
     "ts-morph": "^24.0.0",
@@ -60,8 +61,6 @@
     "build": "npm run clean && tsc -p tsconfig.json && npm run prebuild:report",
     "prebuild:report": "node scripts/build-report-bundle.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "gen:catalog": "node dist/main.js",
-    "overview": "node dist/main.js --overview",
     "test": "vitest run",
     "lint": "eslint .",
     "prepublishOnly": "npm run build && vitest run --no-file-parallelism"
@@ -73,8 +72,9 @@
   "devDependencies": {
     "@emotion/react": "^11.0.0",
     "@emotion/styled": "^11.0.0",
+    "@eslint/eslintrc": "^3.1.0",
+    "@eslint/js": "^9.9.1",
     "@md-code/components": "workspace:^",
-    "@md-code/config": "workspace:^",
     "@md-code/sections": "workspace:^",
     "@md-code/styles": "workspace:^",
     "@mui/icons-material": "^7.0.0",
@@ -82,8 +82,12 @@
     "@types/node": "^26.6.6",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
-    "@typescript-eslint/parser": "8.56.0",
+    "@typescript-eslint/eslint-plugin": "^7.18.0",
+    "@typescript-eslint/parser": "^7.18.0",
     "esbuild": "^0.28.2",
+    "eslint-plugin-anti-trojan-source": "^1.1.1",
+    "eslint-plugin-import": "^2.29.1",
+    "eslint-plugin-security": "^3.0.1",
     "prismjs": "^1.30.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",

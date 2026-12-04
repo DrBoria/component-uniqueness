@@ -19,14 +19,19 @@
 
 import { wordOf } from "./word";
 import { tagAffinity } from "@md-code/component-uniqueness/normalize/dom";
-import { pctLabel } from "@md-code/component-uniqueness/evidence";
+import { percent, shareLabel } from "@md-code/utils/format";
+import { ratio } from "@md-code/utils/math";
 import { stringSimilarity } from "@md-code/utils/similarity/type-similarity";
 import { offsetAfterKey } from "@md-code/utils/text";
 
 // THE COLOR MODEL: a correspondence is a duplicate (red) at ANY percent — the
 // label carries the COMPUTED degree when partial; a member on ONE side only is
 // 100% unique (green), drawn as a stub lane with its absent end null. The caption
-// rule is generic TEXT (`pieceWord`), never a table of fact kinds.
+// rule is generic TEXT (`shareLabel`), never a table of fact kinds.
+
+// The share the way a LABEL prints it: a share only rounded up never reads as a
+// full match.
+const asPercent = (share: number): string => percent(share, { cap: 99.9, decimalsFrom: 99 });
 
 // One link per row of a set model. A shared token is red (100% — the token IS
 // the same on both sides); a token on one side only keeps ONLY its own end, so
@@ -63,7 +68,7 @@ const structureLinks = (model) => {
 		const degree = shared ? tagAffinity(row.left?.name, row.right?.name) : 0;
 		links.push({
 			connectionId: `same:structure:${row.name}`,
-			label: shared ? pctLabel(word, degree) : word,
+			label: shared ? shareLabel(word, ratio(degree, 1), asPercent) : word,
 			tone: shared ? "same" : "differs",
 			leftColumn: "0",
 			rightColumn: "1",
@@ -200,7 +205,7 @@ const a11yLinks = (model, leftSpan, rightSpan) => {
 			const rightRange = hasRight ? attributeRanges(attr, rightSpan) : null;
 			links.push({
 				connectionId: `same:a11y:${attr}${suffix}`,
-				label: both ? pctLabel(nameWord, stringSimilarity(attr, attr)) : nameWord,
+				label: both ? shareLabel(nameWord, ratio(stringSimilarity(attr, attr), 1), asPercent) : nameWord,
 				tone: both ? "same" : "differs",
 				leftColumn: "0",
 				rightColumn: "1",
@@ -227,7 +232,7 @@ const a11yLinks = (model, leftSpan, rightSpan) => {
 			const rightValueRange = rightRange?.value ?? null;
 			links.push({
 				connectionId: `same:a11y-value:${attr}${suffix}`,
-				label: pctLabel(valueWord, valueDegree),
+				label: shareLabel(valueWord, ratio(valueDegree, 1), asPercent),
 				tone: "same",
 				leftColumn: "0",
 				rightColumn: "1",
@@ -283,7 +288,7 @@ const frameworkLinks = (model, leftSpan, rightSpan) => {
 		const shared = row.shared === true;
 		links.push({
 			connectionId: `same:framework:${row.name}:${row.left?.line ?? ""}:${row.right?.line ?? ""}`,
-			label: shared ? pctLabel(usageWord, stringSimilarity(row.name, row.name)) : usageWord,
+			label: shared ? shareLabel(usageWord, ratio(stringSimilarity(row.name, row.name), 1), asPercent) : usageWord,
 			tone: shared ? "same" : "differs",
 			leftColumn: "0",
 			rightColumn: "1",
@@ -302,7 +307,7 @@ const frameworkLinks = (model, leftSpan, rightSpan) => {
 			const rightRange = inRight ? propRange(row.name, prop, row.right.line, rightSpan) : null;
 			links.push({
 				connectionId: `same:framework-prop:${row.name}:${prop}:${row.left?.line ?? ""}:${row.right?.line ?? ""}`,
-				label: both ? pctLabel(propWord, stringSimilarity(prop, prop)) : propWord,
+				label: both ? shareLabel(propWord, ratio(stringSimilarity(prop, prop), 1), asPercent) : propWord,
 				tone: both ? "same" : "differs",
 				leftColumn: "0",
 				rightColumn: "1",
@@ -343,7 +348,7 @@ const nameLinks = (model) => {
 	return [
 		{
 			connectionId: "same:name",
-			label: pctLabel("component names", model.score ?? 0),
+			label: shareLabel("component names", ratio(model.score ?? 0, 1), asPercent),
 			tone: "same",
 			leftColumn: "0",
 			rightColumn: "1",
@@ -419,7 +424,7 @@ const stylesLinks = (model, leftSpan, rightSpan) => {
 		const rightKey = row.right ? keyRange(prop, rightSpan) : null;
 		links.push({
 			connectionId: `same:styles:${row.tag}:${prop}`,
-			label: shared ? pctLabel(nameWord, stringSimilarity(prop, prop)) : nameWord,
+			label: shared ? shareLabel(nameWord, ratio(stringSimilarity(prop, prop), 1), asPercent) : nameWord,
 			tone: shared ? "same" : "differs",
 			leftColumn: "0",
 			rightColumn: "1",
@@ -445,7 +450,7 @@ const stylesLinks = (model, leftSpan, rightSpan) => {
 		const rightValueRange = styleValueRange(prop, rightValue, rightSpan);
 		links.push({
 			connectionId: `same:styles-value:${row.tag}:${prop}`,
-			label: pctLabel(valueWord, stringSimilarity(leftValue, rightValue)),
+			label: shareLabel(valueWord, ratio(stringSimilarity(leftValue, rightValue), 1), asPercent),
 			tone: "same",
 			leftColumn: "0",
 			rightColumn: "1",

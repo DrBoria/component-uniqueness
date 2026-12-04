@@ -1,0 +1,7 @@
+{
+	"findings": [
+		{ "path": "b.tsx", "line": 40, "code": "duplicate", "topSign": "structure" },
+		{ "path": "c.tsx", "line": 13, "code": "duplicate", "topSign": "framework" }
+	],
+	"groups": []
+}

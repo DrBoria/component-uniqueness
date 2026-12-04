@@ -9,18 +9,18 @@
 import { compareCss } from "@md-code/component-uniqueness/matcher/css-matching";
 import { buildPairBoard } from "@md-code/sections/report";
 import type { PairEngine } from "@md-code/sections/report";
-import { snapshotEngine } from "@md-code/sections/report/pair-snapshot";
+import { snapshotLanes } from "@md-code/sections/report/pair-snapshot";
 import type { SnapshotDeps } from "@md-code/sections/report/pair-snapshot";
 import { stringSimilarity } from "@md-code/utils/similarity/type-similarity";
 
 /**
- * The pair engine: the section's snapshot board wired to this report's comparator,
- * plus the two-column board for the signals that compare a LINK TABLE (behavior,
- * framework, name) — this report's pairs carry `links`, not correspondence lines.
+ * The pair engine: ONE entry. A snapshot mode (structure, a11y, styles) is five
+ * columns with a match in the middle; every other mode (behavior, framework,
+ * name) is the two-column board of the signal's own link table. The CSS
+ * comparator is handed in through the context, not a separate prop.
  */
 export const engine: PairEngine = {
-	...snapshotEngine,
-	board: buildPairBoard,
+	lanes: (pair, mode, context) => snapshotLanes?.(pair, mode, context) ?? buildPairBoard(pair, mode, context),
 };
 
 /** The matcher rules the snapshot board cannot own. */

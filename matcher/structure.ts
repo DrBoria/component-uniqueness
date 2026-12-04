@@ -1,6 +1,7 @@
 "use strict";
 
 import { isPascalCase, tagAffinity, GENERIC_CONTAINER_TAGS } from "@md-code/component-uniqueness/normalize/dom";
+import { jaccard } from "@md-code/utils/collection";
 
 const CONFLICT_PENALTY = 0.6;
 const NEAR_IDENTICAL_CEILING = 0.98;
@@ -54,12 +55,6 @@ const pairsOf = (css) => new Set(Object.entries(css || {}).map(([prop, value]) =
 
 const overlap = (a, b) => [...a].filter((pair) => b.has(pair)).length;
 
-const jaccard = (a, b) => {
-	const union = a.size + b.size - overlap(a, b);
-
-	return union === 0 ? 0 : overlap(a, b) / union;
-};
-
 const textSim = (a, b) => {
 	const ta = String(a.text || "")
 		.toLowerCase()
@@ -87,7 +82,7 @@ const nodeSimilarity = (a, b) => {
 	const tag = tagMatch(a, b);
 	const pa = pairsOf(a.css);
 	const pb = pairsOf(b.css);
-	let score = pa.size === 0 && pb.size === 0 ? tag : 0.6 * tag + 0.4 * jaccard(pa, pb);
+	let score = pa.size === 0 && pb.size === 0 ? tag : 0.6 * tag + 0.4 * jaccard([...pa], [...pb]);
 	const ta = String(a.text || "").trim();
 	const tb = String(b.text || "").trim();
 	if (ta || tb) score = 0.7 * score + 0.3 * textSim(a, b);

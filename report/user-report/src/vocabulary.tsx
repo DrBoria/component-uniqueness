@@ -31,7 +31,6 @@ const STATUS_OF: Readonly<Record<string, string>> = {
 	// The kind names the reports share: the zone names the MEANING, the report
 	// keeps its own word for the kind.
 	duplicate: "danger",
-	similar: "warn",
 	// Severities.
 	error: "danger",
 	warn: "warn",
@@ -55,7 +54,7 @@ export const statsOf = (data: ReportData): React.ReactNode => (
 	<>
 		<Stat label="Findings" value={data.stats.findings} />
 		<Stat label="Errors" value={data.stats.duplicates ?? 0} $status="danger" />
-		<Stat label="Warnings" value={data.stats.similar ?? 0} $status="warn" />
+		<Stat label="Warnings" value={data.stats.warnings ?? 0} $status="warn" />
 		<Stat label="Missing" value={data.stats.missing ?? 0} $status="amber" />
 		<Stat label="Diffs" value={data.stats.pairs} $status="violet" />
 		<Stat label="Groups" value={data.stats.groups} $status="teal" />
@@ -73,8 +72,8 @@ export const comparedNote = (meta: ReportMeta): React.ReactNode => (
 /** How a pair crosses the two confidence thresholds, and what happens without evidence. */
 export const verdictNote = (data: ReportData): React.ReactNode => (
 	<>
-		A component becomes a <Tone $status="danger">duplicate</Tone> at {fixed(data.decisions?.thresholds?.duplicate ?? Number.NaN)} and{" "}
-		<Tone $status="accent">similar</Tone> at {fixed(data.decisions?.thresholds?.similar ?? Number.NaN)}. A signal with no evidence for
+		A component becomes a <Tone $status="danger">duplicate</Tone> at {fixed(data.decisions?.thresholds?.error ?? Number.NaN)} and{" "}
+		<Tone $status="warn">warning</Tone> at {fixed(data.decisions?.thresholds?.warn ?? Number.NaN)}. A signal with no evidence for
 		the pair has its weight redistributed; every signal&apos;s share is named under the diff.
 	</>
 );

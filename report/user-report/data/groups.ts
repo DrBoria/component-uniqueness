@@ -2,8 +2,10 @@
 
 import { KIND, SIDE, TIER } from "@md-code/component-uniqueness/constants";
 
+import { signOf } from "./signs";
+
 // Grouping components BY SIMILARITY. A group is a CONNECTED COMPONENT of the
-// pair graph: every component reachable from another through a duplicate/similar
+// pair graph: every component reachable from another through a `duplicate`
 // pair belongs to the same group. Members carry the per-pair numbers so the
 // group row can show the strongest and weakest link.
 
@@ -40,7 +42,7 @@ const buildGroups = (findings) => {
 		if (ra !== rb) parent.set(ra, rb);
 	};
 
-	const pairs = findings.filter((f) => f.kind === KIND.Duplicate || f.kind === KIND.Similar);
+	const pairs = findings.filter((f) => f.kind === KIND.Duplicate);
 	for (const f of pairs) union(placeKey(f.left), placeKey(f.right));
 
 	const components = new Map();
@@ -58,11 +60,15 @@ const buildGroups = (findings) => {
 	const groups = [...components.entries()].map(([root, comp]) => {
 		const members = [...comp.members.values()];
 		const confidences = members.map((m) => m.confidence).filter((c) => Number.isFinite(c));
-		const name = members.map((m) => m.name).sort()[0] ?? "—";
+		// The group is named after the component that is the problem — the local one
+		// — and it is the kind of the strongest link: a group of duplicates is a
+		// group of duplicates, not a missing-component cluster.
+		const locals = members.filter((m) => m.side === SIDE.App);
+		const name = (locals.length ? locals : members).map((m) => m.name).sort()[0] ?? "—";
 
 		return {
 			id: `group:${root}`,
-			kind: KIND.Missing,
+			kind: KIND.Duplicate,
 			name,
 			canonical: null,
 			members,
@@ -81,4 +87,49 @@ const buildGroups = (findings) => {
 		);
 };
 
-export { buildGroups };
+// A CLUSTER is the engine's own group: one canonical component that N local
+// components re-implemented without importing it. It reaches the page from
+// `missingClusters`, not from the pairs (the cluster's matches are taken out of
+// the pair list before the verdicts are written), so it is turned into the same
+// group shape the pair graph produces: name, members, sign, confidences.
+const sideOf = (entity) => ({
+	name: entity?.name ?? "—",
+	path: entity?.sourceFile ?? entity?.path ?? null,
+	line: entity?.line ?? null,
+});
+
+const buildClusters = (clusters, pairIdOf) =>
+	(clusters ?? [])
+		.map((cluster) => {
+			const matches = [...(cluster.matches ?? [])].sort(
+				(a, b) => (b.decision?.confidence ?? 0) - (a.decision?.confidence ?? 0),
+			);
+			const members = matches.map((match) => ({
+				findingId: pairIdOf(match),
+				...sideOf(match.app),
+				confidence: match.decision?.confidence ?? null,
+				tier: match.tier ?? null,
+				sign: signOf(match.decision),
+				side: SIDE.App,
+			}));
+			const confidences = members.map((m) => m.confidence).filter((c) => Number.isFinite(c));
+			const canon = sideOf(cluster.canon);
+
+			return {
+				id: `cluster:${canon.path ?? ""}#${canon.name}#${cluster.name ?? ""}`,
+				kind: KIND.Duplicate,
+				name: cluster.name ?? canon.name,
+				canonical: canon,
+				members: members.map(({ sign, ...member }) => member),
+				sign: members[0]?.sign ?? null,
+				findingIds: members.map((m) => m.findingId).filter(Boolean),
+				count: members.length,
+				maxConfidence: confidences.length ? Math.max(...confidences) : null,
+				minConfidence: confidences.length ? Math.min(...confidences) : null,
+				duplicates: members.filter((m) => m.tier === TIER.Error).length,
+			};
+		})
+		.filter((group) => group.count >= 2)
+		.sort((a, b) => b.count - a.count || (b.maxConfidence ?? 0) - (a.maxConfidence ?? 0));
+
+export { buildClusters, buildGroups };

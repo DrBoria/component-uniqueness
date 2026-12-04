@@ -14,31 +14,41 @@
 		"rootDir": ".",
 		"baseUrl": ".",
 		"paths": {
-			"@md-code/component-uniqueness/*": ["./*"],
-			"@md-code/component-uniqueness/package.json": ["./package-metadata.d.ts"]
+			"@md-code/component-uniqueness/*": [
+				"./*"
+			],
+			"@md-code/component-uniqueness/package.json": [
+				"./package-metadata.d.ts"
+			]
 		},
 		"skipLibCheck": true,
 		"forceConsistentCasingInFileNames": true,
-		"types": ["node"]
+		"types": [
+			"node"
+		]
 	},
 	"include": [
+		"index.ts",
+		"rule.ts",
+		"findings.ts",
 		"constants.ts",
-		"config.ts",
 		"decision-maker.ts",
+		"lib-registry.ts",
+		"config/**/*.ts",
+		"index/**/*.ts",
 		"logger/**/*.ts",
 		"evidence/**/*.ts",
-		"utils.ts",
-		"index-facts.ts",
-		"lib-registry.ts",
-		"self-catalog.ts",
-		"main.ts",
-		"index.ts",
-		"overview.ts",
 		"matcher/**/*.ts",
 		"normalize/**/*.ts",
 		"filter/**/*.ts",
 		"playgrounds/**/*.ts",
 		"report/**/*.ts"
 	],
-	"exclude": ["node_modules", "dist", "tests", "reports", "report/user-report/src"]
+	"exclude": [
+		"node_modules",
+		"dist",
+		"tests",
+		"reports",
+		"report/user-report/src"
+	]
 }

@@ -1,6 +1,7 @@
 "use strict";
 
 import { INTERACTIVE_TAGS, isPascalCase } from "./dom";
+import { jaccard } from "@md-code/utils/collection";
 
 const EVENT_PREFIX = /^(on|ng|v-on:|@)/;
 
@@ -76,16 +77,6 @@ const normalizeFramework = (tree, label) => {
 		open: !!(tree && tree.spread),
 	};
 	return profile;
-};
-
-const jaccard = (a, b) => {
-	const A = new Set(a || []);
-	const B = new Set(b || []);
-	if (A.size === 0 || B.size === 0) return 0;
-	let inter = 0;
-	for (const item of A) if (B.has(item)) inter += 1;
-	const union = A.size + B.size - inter;
-	return union === 0 ? 0 : inter / union;
 };
 
 const shared = (a, b) => {

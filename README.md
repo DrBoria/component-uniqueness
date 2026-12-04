@@ -1,23 +1,22 @@
 # @md-code/component-uniqueness
 
-ESLint rule and CLI that find components, raw HTML and copied JSX blocks that duplicate a
-component you already have in your design system. The package is an ordinary npm module: one
-runtime dependency (`@md-code/utils`), `typescript` as a peer-range dependency, and
-`@md-code/sections` only as an optional peer for the HTML overview.
+An ESLint rule that finds application components duplicating a canonical component from your
+shared folders — by structure, styles, behavior, accessibility and framework profile, not by
+name.
 
 ```mermaid
 flowchart LR
-    A["Canonical<br/>components"] --> M
-    B["App code<br/>components · elements · parts"] --> M
-    M["Match<br/>name · structure · behavior · a11y · framework"] --> F["Filter<br/>usages · child elements"]
-    F --> R["Report"]
+    A["canonical folders"] --> I[("components.sqlite")]
+    B["app code"] --> I
+    I --> M["match<br/>structure · styles · behavior · a11y · framework · name"]
+    M --> F["filters<br/>usages · child elements · no structure · same import"]
+    F --> R["findings"]
 ```
 
 Structure is compared as rendered HTML with the CSS your classes resolve to, so two
-differently written components with the same markup and styles match. The signals are
-weighted — name `0.10`, structure `0.4`, styles `0.15`, behavior `0.15`, a11y `0.1`,
-framework `0.1` — and the weighted confidence is cut into two ESLint **severity** tiers:
-`error` (red) for a copy, `warn` (yellow) for a recommendation.
+differently written components with the same markup and styles match. Each signal is scored
+independently and weighted into one confidence in `[0, 1]`; the confidence is cut into two
+ESLint **severity** tiers: `error` is a copy, `warn` is "worth a look".
 
 ## Install
 
@@ -25,407 +24,149 @@ framework `0.1` — and the weighted confidence is cut into two ESLint **severit
 pnpm add -D @md-code/component-uniqueness
 ```
 
-| Package             | Where it comes from                     | Why                                                                 |
-| ------------------- | --------------------------------------- | ------------------------------------------------------------------- |
-| `@md-code/utils`    | `dependencies`                          | the shared file index and the repo-root helpers (installed for you) |
-| `typescript`        | `dependencies`, `>=5.5.0 <7`            | the JSX/CSS parsers are TypeScript's own compiler API               |
-| `eslint` `>=8.40.0` | `peerDependencies`                      | the rule is an ESLint rule; bring your own ESLint                    |
-| `@md-code/sections` | **optional** peer `^0.3.0`              | only the `--overview` page / `overviewPath` needs it (see below)    |
+`eslint >=8.40.0` is a peer dependency; `@md-code/utils` (the shared file, chunk, memory and
+sqlite helpers) is installed with the package. Node `>=22.13.0`.
 
-Installed for you as well (`dependencies`): `jsdom` (renders a component to HTML), `minimatch`
-(the globs), `remeda` (pipeline helpers), `tailwindcss` (resolves the CSS your classes use)
-and `ts-morph` (the TypeScript AST).
+## Use it
 
-Node `>=18`. The prebuilt overview bundle ships inside `dist/`, so a published install needs
-no bundler, React or UI kit at all.
-
-Minimal configuration — ESLint flat config plus one rule:
+The tool's only interface is the rule: one object option, no CLI, no flags, no files read
+from beside the config.
 
 ```js
 // eslint.config.js
-const plugin = require("@md-code/component-uniqueness");
+const components = require("@md-code/component-uniqueness").plugin;
 
 module.exports = [
 	{
 		files: ["src/**/*.{ts,tsx}"],
-		plugins: { "md-code": plugin },
+		plugins: { "md-code-components": components },
 		rules: {
-			// error tier → severity 2 (red).
-			"md-code/component-uniqueness": [
-				"error",
-				{ componentsFolder: ["src/ui/atoms", "src/ui/molecules"] },
-			],
-			// warn tier → severity 1 (yellow). ESLint fixes severity per RULE, so the
-			// warn tier is a second rule; enable it to see the yellow findings.
-			"md-code/component-uniqueness-warn": [
-				"warn",
-				{ componentsFolder: ["src/ui/atoms", "src/ui/molecules"] },
-			],
+			"md-code-components/component-uniqueness": ["error", { componentsFolder: ["src/ui/atoms", "src/ui/molecules"] }],
 		},
 	},
 ];
 ```
 
-`componentsFolder` is ordered: each folder is built from the ones before it, so a file in
-`molecules` is compared with `atoms` and not the other way round. The first folder is the
-base and is not compared with anything; files outside all of them are compared with every
-folder.
+`componentsFolder` is ordered: a component inside one folder may only duplicate a component
+in a **higher** layer, so `molecules` is compared with `atoms` and not the other way round.
+A component that renders the canonical one is a usage, not a duplicate, and is dropped.
 
-## Quick start
+### What it reports
 
-```sh
-# 1. build the catalog and see what it finds (writes reports/component-catalog.json).
-#    Optional: with `cache: true` the rule refreshes this catalog itself on lint.
-npx component-uniqueness --roots src/ui/atoms:src/ui/molecules
+| messageId            | Fires when                                                                  |
+| -------------------- | --------------------------------------------------------------------------- |
+| `duplicateComponent` | This component copies a canonical one — `Component "X" duplicates the canonical "Y" (confidence 0.52 (name 0.00, structure 1.00, …)).` |
+| `indexBuilding`      | The index for this workspace is still being built — `index is being built — N of M` |
+| `indexFailed`        | The build failed — `index build failed — <reason>; this file is not checked until it is built` |
 
-# 2. lint — the rule reads that catalog and reports duplicates in the buffer
-npx eslint src
-```
+The severity of a finding is the severity of the rule in the config: how loud a diagnostic is
+is the consumer's choice, never a second rule id.
 
-Generate the catalog again whenever the canonical components change; it is a build artifact
-and should be gitignored. A plain `npx component-uniqueness` with no flags uses the rule
-options found in `eslint.config.js` (see [Configuration discovery](#configuration-discovery)).
+## Options
 
-From this repository, build the package once and drive the CLI on its `dist/` output:
+`SCHEMA` is built from `DEFAULTS`, so the table is the schema: an unknown key is a
+configuration error (`additionalProperties: false`), not an alias for something else.
 
-```sh
-pnpm build
-node dist/main.js --roots packages/components/atoms:packages/components/molecules --report reports/component-duplicates-components.md
-node dist/main.js --roots packages/components/atoms:packages/components/molecules --overview reports/component-overview.html
-```
+| Option             | Default                                                                  | What it changes                                                                 |
+| ------------------ | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------- |
+| `componentsFolder` | `[]`                                                                     | The canonical folders, lowest layer first                                        |
+| `framework`        | `"react"`                                                                | Which playground parses a file; one of `react`, `angular`, `vue` (schema `enum`)  |
+| `styleSystem`      | `"tailwind"`                                                             | How class names become CSS; one of `tailwind`, `scss`, `styled-components`        |
+| `tsconfig`         | `null`                                                                   | The project used to resolve imports when the file's own is not enough            |
+| `weights`          | `name 0.1, structure 0.4, styles 0.15, behavior 0.15, a11y 0.1, framework 0.1` | How much each signal counts in the confidence                                |
+| `thresholds`       | `{ error: 0.4, warn: 0.2 }`                                              | Confidence cut-offs: `>= error` is a copy, `>= warn` is worth a look             |
+| `overviewPath`     | `false`                                                                  | **Off by default — no page is written.** A path writes the interactive page there when the build ends |
+| `memory`           | `{ budgetMb: 512, chunkFiles: 50 }`                                       | The heap the build plans for, and how many files one transaction takes           |
+| `memoryWatchSteps`  | `[0.7, 0.8, 0.9]` | The heap fractions a run reports as it grows; the shared watchdog answers which steps a measurement crossed |
+| `builderLivenessMs` | `1800000` | How old a builder's heartbeat may get before a waiter treats the build as dead and starts its own |
+| `progress`         | `true`                                                                   | Progress lines on stderr while the build runs                                    |
 
-`node dist/main.js --help` prints the authoritative flag list;
-the table below is that list with the parser's types and defaults.
+## Where the index and the report live
 
-## What it reports
+- **The index** — `node_modules/.cache/md-code/component-uniqueness/components.sqlite`, one
+  SQLite file: `manifest` (mtime
+  and size per file), `facts` (one parsed component per row, keyed by path),
+  `components_features` (the blocking keys that decide which pairs are worth comparing),
+  `components_pairs`, `components_findings` (one rendered finding per line) and `meta`
+  (`state`, `progress`, `heartbeat`, `builtAt`, `fingerprint`). It is a cache: deleting it
+  costs one build and changes no verdict.
+- **The catalog** — `reports/component-catalog.json`: the pairs, the dropped
+  pairs, the missing-component clusters, the numbers of the run. Written by the build.
+- **The page** — `overviewPath`, **off by default**: name a path and the same run is written as
+  an interactive HTML page.
 
-| messageId            | Fires when                                                                                                            | Severity  |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------- | --------- |
-| `duplicateComponent` | A component copies a canonical one                                                                                     | error (2) |
-| `partOfComponent`    | A block inside a component copies a canonical one. Needs `parts: true`                                                 | error (2) |
-| `rawHtml`            | A raw element (`button`, `input`, `a`, …) should be a canonical component. Needs `rawHtml: true`                      | warn (1)  |
-| `indexNotBuilt`      | The shared index is cold (see [Shared file index](#shared-file-index))                                                 | warn (1)  |
+Nothing is written by the rule itself. Linting a file either reads findings the build stored,
+or compares that one file's buffer against the stored facts.
 
-The report badges speak the same vocabulary: a copied component is **Error (red)**, a
-recommendation (similar / missing / raw HTML) is a **Warning (yellow)**.
+## How the run happens
 
-A component that already renders the canonical one is a usage, not a duplicate, and is
-skipped.
+1. **Scope** — the files ESLint lints for this rule: the set is the config's
+   `files` / `ignores`, never an option of the tool.
+2. **Normalize** — a file at a time, in `memory.chunkFiles` chunks, one transaction per chunk;
+   progress and a heartbeat go to `meta`, heap pressure is watched against `memory.budgetMb`.
+3. **Compare** — candidate × canonical, blocked by shared feature keys, then `matchSignals`
+   (which prunes) and `decide` (which tiers).
+4. **Filter** — usages, child elements, pairs with no structure, same-import copies; one
+   finding per pair; at most two "worth a look" canons per candidate; the rest become
+   missing-component clusters.
+5. **Report** — findings into `components_findings`, then the catalog and the page.
 
-## Rule options
+The build runs **once per process, from the rule**, through a worker thread:
 
-The rule option object is validated against the schema in `index.ts` (`additionalProperties:
-false`). Every key below is accepted; unknown keys are a configuration error.
-
-Every entry point says so, not just the schema: `normalizeOptions` (the CLI and anything that
-loads the options itself) refuses an unknown option key (`[component-uniqueness] unknown option(s): …`), a
-`weights` key that is not a lane (name, structure, styles, behavior, a11y, framework), and a weight outside 0–1.
-
-| Option             | Default                                                  | Notes                                                                                                                                                                                                                                                              |
-| ------------------ | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `root`             | nearest root marker (`.git`) above the linted file       | Repo root. All relative paths resolve against it.                                                                                                                                                                                                                  |
-| `componentsFolder` | `[]`                                                     | Canonical folders, lowest layer first                                                                                                                                                                                                                              |
-| `parts`            | `false`                                                  | Also check blocks inside components                                                                                                                                                                                                                                |
-| `rawHtml`          | `false`                                                  | Also check raw elements outside the canonical folders                                                                                                                                                                                                              |
-| `exportPath`       | `reports/component-catalog.json`                         | Where the catalog is read and written. `catalogPath` is the deprecated alias                                                                                                                                                                                       |
-| `catalog`          | `null`                                                   | An in-memory catalog object instead of `exportPath`                                                                                                                                                                                                                |
-| `overviewPath`     | `null`                                                   | HTML overview path for a `LINT_OVERVIEW=1` run; `false` disables it                                                                                                                                                                                                |
-| `registry`         | `null`                                                   | An in-memory component registry instead of `registryPath`                                                                                                                                                                                                          |
-| `registryPath`     | `reports/component-registry.json`                        | Read-only registry input of the CLI's report. A missing file is a normal run; the rule itself never reads it                                                                                                                                                        |
-| `include`          | `[]`                                                     | Lint only matching files. Files inside `componentsFolder` are always linted                                                                                                                                                                                         |
-| `exclude`          | `*.stories.*`, `*.test.*`, `*.spec.*`, `*.d.ts`, `**/__tests__/**` | Globs to skip                                                                                                                                                                                                                                             |
-| `ignoreDirs`       | `node_modules`, `dist`, `build`, `out`, `coverage`       | Added to the defaults                                                                                                                                                                                                                                              |
-| `exts`             | `.tsx` `.ts` `.jsx` `.js`                                | File extensions                                                                                                                                                                                                                                                    |
-| `rootMarkers`      | `[".git"]`                                               | Files/dirs that mark a repo root (the root also needs a `package.json`)                                                                                                                                                                                            |
-| `tsconfig`         | `null`                                                   | Used to resolve imports when a file has no `tsconfig.json` of its own                                                                                                                                                                                              |
-| `weights`          | name 0.10, structure 0.4, styles 0.15, behavior 0.15, a11y 0.1, framework 0.1 | Signal weights                                                                                                                                                                                                                             |
-| `thresholds`       | `{ error: 0.4, warn: 0.2 }`                              | Confidence cut-offs. Only `error` and `warn` exist; when they are equal every finding that passes is an `error`. An unknown/old key is a hard error listing the accepted keys and what each means.                                                                 |
-| `indexPath`        | `.turbo/md-code/file-index.jsonl`                        | The shared file index the per-file parser facts are read from and written to, relative to `root` (or absolute). `off` disables it and parses every file on every run                                                                                                 |
-| `cache`            | `true`                                                   | Maintain the catalog automatically on every lint (self-catalog). `false` only reads the catalog from disk                                                                                                                                                           |
-| `warmIndex`        | `true`                                                   | On a cold index, ask for one detached `scripts/index-warm.mjs` run. `false` never asks                                                                                                                                                                              |
-| `memoryBudget`     | `512`                                                    | The heap a run may use, in megabytes. When it is close to that number the run says so on stderr and settles its work against the budget instead of the process limit — one line per phase (`component-uniqueness: flushed at 411 MB of 512 (page) above budget=512MB`). A budget, never a `--max-old-space-size` argument: the run measures itself against this number whatever the process was started with |
-| `compareAll`       | `false`                                                  | Compare every candidate with every canonical folder, not only with the folders to its left                                                                                                                                                                         |
-| `proposeFromLib`   | `false`                                                  | Add a `libHint` to a finding when an installed dependency already exports the equivalent ("use `Button` from …")                                                                                                                                                    |
-| `includeDynamic`   | `false`                                                  | Accepted for compatibility with older configs; **no effect** in 0.3.0                                                                                                                                                                                              |
-| `dynamicCatalog`   | `null`                                                   | Same: accepted, no effect in 0.3.0                                                                                                                                                                                                                                 |
-| `dynamicCatalogPath` | `reports/component-catalog-dynamic.json`               | Same: accepted, no effect in 0.3.0                                                                                                                                                                                                                                 |
-
-## CLI
-
-```sh
-npx component-uniqueness [flags]
-```
-
-| Flag                         | Value type                                       | Default                                      | What it does                                                                                 |
-| ---------------------------- | ------------------------------------------------ | -------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `--roots a:b`                | colon-separated folder list                      | `componentsFolder`                           | Canonical folders, instead of the rule option                                                 |
-| `--out <file>`               | path                                             | `reports/component-catalog.json`             | Catalog path                                                                                  |
-| `--registry <file>`          | path                                             | `reports/component-registry.json`            | Component registry (report input only)                                                        |
-| `--repo-root <dir>`          | path                                             | auto-detected from the working directory     | Repo root; must agree with the config root                                                    |
-| `--check`                    | —                                                | —                                            | Exit `1` when the catalog on disk differs from a fresh one                                     |
-| `--index-only`               | —                                                | —                                            | Write this tool's index sections, then stop. The catalog is written only when `--out` is named — a bare warm run leaves nothing behind but the index, and `--files` never writes one |
-| `--report [file]`            | path, optional value                             | `reports/component-duplicates-components.md` | Markdown report of every finding                                                              |
-| `--overview [file]`          | path, optional value                             | `reports/component-overview.html`            | Self-contained interactive HTML page                                                          |
-| `--app-roots a:b`            | colon-separated folder list                      | `.` (whole repo)                             | Where to look for candidates                                                                  |
-| `--files a.tsx:b.tsx`        | colon-separated file list                        | —                                            | Scan only these app files; skips the catalog write                                            |
-| `--ignore-dirs a:b`          | colon-separated folder names                     | —                                            | Extra directories to skip                                                                     |
-| `--include a.tsx:b.tsx`      | colon-separated glob list                        | —                                            | Only scan matching app files                                                                  |
-| `--thresholds error:warn`    | two floats, `error:warn`                         | `0.4:0.2`                                    | Confidence cut-offs                                                                           |
-| `--raw-html`                 | —                                                | `false`                                      | Also report raw HTML that should be a canonical component                                     |
-| `--parts`                    | —                                                | `false`                                      | Also report blocks inside components that duplicate a canonical                               |
-| `--index <file\|off>`        | path or `off`                                    | `.turbo/md-code/file-index.jsonl`            | Shared file index location; `off` parses every file                                           |
-| `--index-only`               | —                                                | —                                            | (see above)                                                                                   |
-| `--config <file>`            | path                                             | auto-discovered                              | Read rule options from this file                                                              |
-| `--no-config`                | —                                                | —                                            | Read no rule options at all                                                                   |
-| `--log <file>`               | path                                             | —                                            | Per-stage JSON log                                                                            |
-| `--min-cluster N`            | integer `>= 2`                                   | `3`                                          | Min app components matching one canonical to flag it as a missing component                   |
-| `--verbose`                  | —                                                | `false`                                      | Also list what the filters dropped                                                            |
-| `--help`, `-h`               | —                                                | —                                            | Print the usage text and exit `0`                                                             |
-
-Every path flag (`--out`, `--registry`, `--overview`, `--index`, `--log`, `--roots`,
-`--app-roots`, `--files`) resolves against the **repo root**; `--report` resolves against the
-**current working directory** — the one inconsistency this version has (see
-[Limitations](#limitations-and-known-debt)).
-
-Typical calls:
-
-```sh
-# check the catalog and print the summary
-npx component-uniqueness --roots src/ui/atoms:src/ui/molecules
-
-# full report plus the interactive page
-npx component-uniqueness --roots src/ui/atoms:src/ui/molecules --report reports/components.md --overview reports/components.html
-
-# warm the shared index only (what `pnpm index:warm` calls for the whole workspace)
-npx component-uniqueness --roots src/ui/atoms:src/ui/molecules --index-only
-```
-
-### Exit codes
-
-| Code | Meaning                                                                                         |
-| ---- | ----------------------------------------------------------------------------------------------- |
-| `0`  | The run finished — a report full of findings is still a successful run                           |
-| `1`  | Usage error, unreadable config, missing roots, empty scan, `--check` mismatch, write failure     |
-
-The rule's findings never set the CLI exit code; the lint itself is what fails a build.
-
-### Configuration discovery
-
-`--config <file>` reads exactly that file (`.js`, `.mjs`, `.cjs`, `.ts`, `.json`). Without it
-the CLI walks up from the working directory and, in each directory, tries in order:
-
-1. `md-code-component-uniqueness.config.js` — a plain options object,
-2. `eslint.config.js`, `eslint.config.mjs`, `eslint.config.cjs`, `eslint.config.ts` — the
-   `md-code/component-uniqueness` rule options are lifted out of the flat config,
-3. `.eslintrc.{js,cjs,json,yaml,yml}` — the legacy shape.
-
-`--no-config` reads none of them. CLI flags override whatever the config supplied.
-
-## Shared file index
-
-`component-uniqueness` keeps the per-file parse result — the exact records the catalog holds
-— in the repo's shared file index (`.turbo/md-code/file-index.jsonl`, gitignored, one record
-per file) instead of only in a temp-dir cache. A file is reused when its mtime and size (then
-its content hash) are unchanged, the stat stored in the section is the one the section's
-facts were computed from (each value carries its own stamp, taken before the file was read,
-so another tool refreshing the record's shared header does not make these facts look fresh),
-the record's schema and tool fingerprint match, and the canonical name set the record
-resolved `usesCanonical` against is the same; a canonical component added, removed or renamed
-therefore rebuilds every record. The index is a cache, never a source of truth: a missing
-file, a broken line, a foreign root, an incompatible schema, a held lock or a changed build
-all fall back to parsing, and the run's findings and catalog are the same either way.
-
-- **Where it lives**: `.turbo/md-code/file-index.jsonl` under the repo root (`indexPath`, or
-  `--index`). Absolute paths are used as given; `off` / `false` disables the index entirely.
-- **Cold index**: the rule refuses to build the corpus inside the ESLint server. It reports
-  each file once with `indexNotBuilt` — "uniqueness index is not built or is out of date for
-  this workspace; run `pnpm index:warm` — this file is not checked until then" — and asks for
-  a warm run instead (`warmIndex: true`, one detached child per workspace, lock file
-  `.turbo/md-code/index-warm.*.lock`, log `.turbo/md-code/index-warm.log`).
-- **Warming it**: `pnpm index:warm` from the repo root (`node scripts/index-warm.mjs`), or
-  `--index-only` for this tool alone. The script reads the same rule options the editor
-  loads, so the fingerprint a warm run writes is the one the rule accepts.
-- **Not a source of truth**: a missing file, a corrupted index, an index written by another
-  checkout or another build, or a lock held by a parallel run leaves the run on its cold
-  path; the findings are the same. `indexPath` does not change what is found — `thresholds`,
-  `weights`, `rawHtml` and `parts` do, and they are not part of the cache key.
-
-### Index and memory
-
-The index is also what lets a run of any size stay inside a fixed heap, and the order is the
-same for the three `md-code` uniqueness tools:
-
-- **Facts go to the index, one file at a time.** A file is parsed, its components are written
-  to that file's own record, and the tree is never held whole: the walk keeps one file's
-  facts, not the repository's.
-- **The budget is a flush trigger.** The run measures itself against `memoryBudget` (the heap
-  Node was given, if no budget is configured); when it is close to that number it says so on
-  stderr and settles its work against the budget rather than the process limit — one line per
-  phase, not a wall of them.
-- **Nothing here changes what is found**: the index is a cache, so a warm run and a cold run
-  produce the same components and the same findings.
-
-The self-catalog keeps the *catalog* fresh the same way: on every lint the rule walks
-`componentsFolder`, re-parses only the files whose mtime+size changed (per-file cache in
-`os.tmpdir()/.md-code-cache/`), and rewrites `exportPath` when the record set changed. The
-refresh is capped by a time budget (`budgetMs`); past it the partial catalog is written as-is
-and a budget notice is warned — better a slightly stale catalog than a frozen editor.
-
-## Rule and files
-
-| Question                 | Answer                                                                                                                       |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| Rule names               | `md-code/component-uniqueness` (error tier), `md-code/component-uniqueness-warn` (warn tier) — ESLint fixes severity per rule |
-| What the rule writes     | The catalog at `exportPath`, when it is stale (see self-catalog above). Markdown/HTML are never written by the rule           |
-| What the CLI writes      | `--out` catalog, `--report` Markdown, `--overview` HTML, `--log` JSON, and this tool's sections of the shared index            |
-| What the editor shows    | Diagnostics computed from the **buffer**, not the disk: an edit shows its finding before saving, and reverting removes it     |
-| Cold index in the editor | One `indexNotBuilt` warning per file, plus one background warm request per workspace                                          |
-| `"eslint.quiet": true`   | Hides the `warn` tier rule and the `indexNotBuilt` warning; the `error` tier stays visible                                    |
-
-Measured on this repository's 3.0.34 ESLint server, warm index: the first validation in a
-fresh process costs 6-11 s (~2.3 s of it opening the 582 MB shared index and building the
-catalogue), after that 85-260 ms per validation, because the catalogue stays in memory.
-_ESLint: Restart ESLint Server_ drops it.
-
-## Outputs
-
-| Flag                | File          | Default                                      | What it is                                                                                  |
-| ------------------- | ------------- | -------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `--out [file]`      | JSON catalog  | `reports/component-catalog.json`             | The canonical-component catalog the ESLint rule reads. Gitignore it                          |
-| `--registry [file]` | JSON registry | `reports/component-registry.json`            | The component registry. When the file is missing, the run says so and disables the registry  |
-| `--report [file]`   | Markdown      | `reports/component-duplicates-components.md` | Every finding, grouped, with its evidence                                                    |
-| `--overview [file]` | HTML          | `reports/component-overview.html`            | One self-contained page                                                                      |
-| `--log [file]`      | JSON          | —                                            | A per-stage log for auditing a decision                                                      |
-
-### Markdown report
-
-`--report` writes, in order:
-
-- `# Component duplicates (component-level funnel)` — the run's numbers,
-- `## Error (confidence ≥ error threshold)` and `## Warning (below error threshold)` — every
-  duplicate or raw-HTML finding, each with the reason it matched,
-- `### Why each one matched` — the signal-by-signal evidence behind a pair,
-- `## Potentially missing component` — N app components that re-implement one component,
-- `## Raw HTML outside the canonical packages`,
-- `## Partial duplicates (parts)`,
-- `## Filtered out` — what the usages/child-element filters dropped (with `--verbose`).
-
-### HTML overview
-
-`--overview` writes one self-contained page with the same findings as an interactive report:
-tabs **Summary**, **By folder**, **Findings**, plus the link-only **By similarity** and
-**Pair** pages. The page's bodies come from `@md-code/sections/report` (and
-`@md-code/sections/report/pair-lenses`); if that optional peer is not installed, `--overview`
-fails with an install hint instead of writing a blank page.
-
-## Limitations and known debt
-
-- Records for files that no longer exist are only dropped by a **full** run (`--index-only`
-  included). A `--files` run and a `--check` run never write the index, so a stale section can
-  survive until the next full run; it is a cache, so nothing is reported wrongly because of it.
-- The self-catalog refresh is time-budgeted. On a very large tree the first lint after a big
-  canonical change can compare against a partial catalog for one run.
-- `--index off` is honest but slow: every run parses every file (~2 GB of memory for a
-  mid-size workspace), which is why the index exists.
-- The `--report` path resolves against the working directory while every other path flag
-  resolves against the repo root.
-- `includeDynamic`, `dynamicCatalog` and `dynamicCatalogPath` are still in the schema for
-  config compatibility and have no effect in 0.3.0.
-
-## Pipeline
-
-1. **Collect** — walk `componentsFolder` (or `--roots`), skipping `ignoreDirs`, `exclude` and
-   the configured `exts`.
-2. **Parse** — JSX/TSX through the TypeScript compiler API, classes through the CSS parsers,
-   so every component becomes a small record: name, props, rendered structure, styles,
-   behavior, a11y, framework traits.
-3. **Catalog** — the records are written to `exportPath`; this is the only thing the rule
-   compares against.
-4. **Match** — every candidate against the visible canonical folders, each signal scored and
-   weighted into one confidence.
-5. **Filter** — a component that renders the canonical one is a usage; child elements that
-   belong to a matched parent are dropped.
-6. **Report** — tier by severity, then Markdown and/or HTML.
+- **In the ESLint CLI** the rule waits for the build and reports what it stored.
+- **In an editor** the rule never waits: the first files see `index is being built — N of M`
+  (or `index build failed — …`), and a cold or stale index is rebuilt in the background while
+  the editor stays responsive.
 
 ## In VS Code
 
-The catalogue is built once per ESLint server process and kept in memory. The rule is purely
-mechanical: it compares the live file against the catalogue and never reads
-`reports/component-registry.json`, so a repo without a registry is a normal run.
-
-- Diagnostics are computed from the **buffer**, not from the disk, so an edit shows its
-  finding before the file is saved.
-- `eslint.workingDirectories: [{ "mode": "auto" }]` is what makes the server find your
-  `eslint.config.js`.
-- `"eslint.quiet": true` hides warnings and information — only `error`-severity messages
-  survive, so enable `component-uniqueness-warn` deliberately if you want the yellow tier.
+- Findings follow the **buffer**: an edit shows or clears a finding before the file is saved.
+- `"eslint.quiet": true` hides warnings — turn the rule down to `warn` deliberately if that is
+  what you want hidden.
+- Nothing outside the package is required: the index is per project directory, and the build is
+  the same code path the CLI takes.
 
 ## Scripts
 
-Package scripts (`pnpm <script>` from the repo root;
-each script runs in the package folder):
+| Script        | Runs                                                     |
+| ------------- | -------------------------------------------------------- |
+| `build`       | `clean` → `tsc -p tsconfig.json` → `prebuild:report`      |
+| `typecheck`   | `tsc -p tsconfig.json --noEmit`                           |
+| `test`        | `vitest run`                                              |
+| `lint`        | `eslint .`                                                |
+| `format`      | Prettier over the package's `ts/tsx/js/jsx/css/json`       |
+| `clean`       | Removes `dist/`                                           |
 
-| Script                     | Runs                                                                                                                                                                                                                                                                                                                                                                                       |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `build`                    | `clean` → `tsc -p tsconfig.json` → `prebuild:report` (bundles the `--overview` page)                                                                                                                                                                                                                                                                                                        |
-| `clean`                    | Removes `dist/`                                                                                                                                                                                                                                                                                                                                                                            |
-| `prebuild:report`          | `node scripts/build-report-bundle.mjs`                                                                                                                                                                                                                                                                                                                                                     |
-| `typecheck`                | `tsc -p tsconfig.json --noEmit`                                                                                                                                                                                                                                                                                                                                                            |
-| `test`                     | `vitest run`                                                                                                                                                                                                                                                                                                                                                                               |
-| `lint`                     | `eslint .`                                                                                                                                                                                                                                                                                                                                                                                 |
-| `format`                   | Prettier `--write` over the package's `ts/tsx/js/jsx/css/json`                                                                                                                                                                                                                                                                                                                             |
-| `format:check`             | The same globs with `--check`                                                                                                                                                                                                                                                                                                                                                              |
-| `lint:products`            | `ESLINT_BIN="$PWD/node_modules/.bin/eslint"; cd ../.. && NODE_OPTIONS=--max-old-space-size=13312 LINT_OVERVIEW=0 "$ESLINT_BIN" --config packages/follow-architecture/eslint.products.config.mjs packages apps` — the whole workspace linted ONCE with uu/eu/cu/fa registered as ESLint rules, findings in the console. Turbo task `lint:products`; the root `pnpm lint` runs it after the per-package lints |
-| `lint:products:overview`   | the same run with `LINT_OVERVIEW=1`: identical console output, and each product also writes its page under `reports/`. Turbo task `lint:products:overview`; the root `pnpm lint:overview` runs it                                                                                                                                                                                            |
-| `gen:catalog`              | `node dist/main.js` — regenerate the catalog                                                                                                                                                                                                                                                                                                                                               |
-| `overview`                 | `node dist/main.js --overview`                                                                                                                                                                                                                                                                                                                                                             |
-
-Repo-root commands:
-
-| Command              | Runs                                                                                                                                                                                                                                                                                                                                          |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm test:packages` | `turbo test --filter=./packages/*` — the test suite of every package                                                                                                                                                                                                                                                                          |
-| `pnpm check:all`     | `turbo run build typecheck lint test format:check`                                                                                                                                                                                                                                                                                            |
-| `pnpm lint`          | `turbo run lint` (every package's own ESLint, stylelint and tsc) and then `turbo run lint:products --filter=@md-code/follow-architecture` — the four products as ESLint rules over `packages` and `apps`. Findings go to the console; a finding in either phase exits non-zero |
-| `pnpm typecheck`     | `turbo run typecheck`                                                                                                                                                                                                                                                                                                                         |
-| `pnpm format:check`  | Prettier `--check` over `packages/**/*.{ts,tsx,js,jsx,css,json}`                                                                                                                                                                                                                                                                              |
-| `pnpm index:warm`    | `node scripts/index-warm.mjs` — build the shared file index for every product at once (log `.turbo/md-code/index-warm.log`)                                                                                                                                                                                                                   |
-| `pnpm lint:overview` | the same two phases with `lint:products:overview` — identical console output, plus `reports/utils-overview.html`, `reports/entities-overview.html`, `reports/component-overview.html` and `reports/architecture-overview.html`                                                                                                               |
-
-## Report layout
-
-`report/` is the reader layer: `cli-report.ts` (the `--report` markdown), `explain.ts` /
-`evidence.ts` (the evidence behind a pair) and `user-report/` — the React app the `--overview`
-flag writes:
+## Package layout
 
 ```
-report/user-report/
-  data/            findings → the JSON payload the page renders
-  html/shell.ts    the page shell with the prebuilt bundle inlined
-  src/routes.ts    the five routes (three tabs, two link-only pages)
-  src/ReportPage.tsx  the page shell, from @md-code/sections/report
-  src/screens.tsx  one screen per route
-  src/vocabulary.tsx  this product's labels and tiers
-  src/main.tsx     the app entry
-  build/bundle.ts  getBundle(): the prebuilt asset, else an on-the-fly esbuild compile
+index.ts            the barrel: plugin, rule, rules
+rule.ts             the rule: meta, schema, defaults, create
+findings.ts         finding rows and their sentences (one renderer for both paths)
+corpus.ts           the walk, the per-file parse, the blocking keys
+config/defaults.ts  DEFAULTS, and SCHEMA built from it
+config/paths.ts     folders, layers, globs, framework/style-system names
+index/store.ts      the DDL and the SQL functions
+index/workflow.ts   resolveOptions, ensure, findingsFor, findingsLive, comparePairs
+index/worker.ts     the worker entry, the phases, build
+filter/             the four filters and the missing-component clusters
+matcher/            per-signal similarity
+normalize/          DOM and CSS normalization
+playgrounds/        the React/tailwind parsers
+report/             the catalog page and its data layer
 ```
 
-The bundle is written to `dist/report/user-report/build/bundle.prebuilt.js` by
-`scripts/build-report-bundle.mjs`.
+## License
 
-### Prebuilt overview bundle
+Apache License 2.0 — see [LICENSE](./LICENSE).
 
-The `--overview` page inlines a React app. It is compiled at **package build time**:
-`scripts/build-report-bundle.mjs` runs the same esbuild config and writes
-`dist/report/user-report/build/bundle.prebuilt.js`, shipped inside `dist/`. The published CLI
-therefore never needs `esbuild`, React, `styled-components` or `@md-code/sections` at runtime
-— they are `devDependencies`.
+## Recent changes
 
-Running from source without a build still works: when the asset is missing, `getBundle`
-compiles `src/` on the fly and caches it in `os.tmpdir()` (dev fallback). `pnpm build` = `tsc`
-followed by `prebuild:report`. Build the workspace with `turbo build` / `pnpm -r run build` so
-`@md-code/sections` is compiled before this package bundles its view.
-
-## Version and license
-
-`0.3.2`, [Apache License 2.0](./LICENSE). Source: https://github.com/DrBoria/component-uniqueness.
+- The pair engine is ONE entry (`lanes`): a snapshot mode and the link-table board are
+  composed from the shared section helpers (`snapshotLanes` from
+  `@md-code/sections/report/pair-snapshot` + `buildPairBoard`) — this package keeps no
+  copy of the snapshot wrapper.
+- The Styles tab draws each property lane along its own row through the resolved CSS and
+  match; a one-sided property reaches the code on both sides in the empty line under its
+  wrapper, and a two-sided one is a plain correspondence with no empty end.
+- `overviewPath` is **off by default**; name a path to write the page.

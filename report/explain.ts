@@ -11,7 +11,7 @@ import { SIGNALS } from "./vocabulary/labels";
 import { PHRASES, fill } from "./vocabulary/phrases";
 import { num, pct, showValue } from "./vocabulary/format";
 import { labelOfEvidence } from "./vocabulary/evidence";
-import { GATE_LIMITS, KIND, SIGNAL, TIER, TONE, VETO } from "@md-code/component-uniqueness/constants";
+import { GATE_LIMITS, KIND, SIGNAL, TONE, VETO } from "@md-code/component-uniqueness/constants";
 
 // A gate's sentence. The floors are read from the constants so the wording can
 // never quote a number the engine no longer uses.
@@ -80,7 +80,7 @@ const explain = (decision) => {
 		});
 	}
 
-	const verdict = decision.tier === TIER.Error ? KIND.Duplicate : decision.tier === TIER.Warn ? KIND.Similar : "none";
+	const verdict = decision.tier === null || decision.tier === undefined ? "none" : KIND.Duplicate;
 
 	for (const veto of decision.vetoes ?? []) {
 		const text = vetoText(veto);

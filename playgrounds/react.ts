@@ -12,7 +12,6 @@ import {
 	isHtmlTag,
 	INTERACTIVE_TAGS,
 } from "@md-code/component-uniqueness/normalize/dom";
-import { knownRenderTag, externalTagOf } from "@md-code/component-uniqueness/normalize/external-html";
 
 const MAX_UNFOLD_DEPTH = 12;
 const MAX_TREE_NODES = 1500;
@@ -675,8 +674,14 @@ const buildTree = (node, sf, ctx) => {
 		if (body && ctx.depth < MAX_UNFOLD_DEPTH) {
 			const inner = firstComponentNodeIn(body);
 			if (inner) {
-				const unfolded = buildTree(inner, sf, { ...ctx, depth: ctx.depth + 1, props: attrs });
-				if (unfolded) return graftChildren({ ...unfolded, via: [tag, ...(unfolded.via || [])] }, children, tree);
+				const unfolded = buildTree(inner, sf, { ...ctx, depth: ctx.depth + 1, props: attrs, local: false });
+				if (unfolded) {
+					// The SAME rule as a component from another file: a node out of another
+					// component's body is anchored where THIS component writes that component,
+					// whichever file the body lives in.
+					const marked = ctx.local !== false ? stampUsage(unfolded, tree.line, tag) : unfolded;
+					return graftChildren({ ...marked, via: [tag, ...(marked.via || [])] }, children, tree);
+				}
 			}
 		}
 		const resolved = ctx.resolveTag ? ctx.resolveTag(tag, attrs) : null;
@@ -689,16 +694,6 @@ const buildTree = (node, sf, ctx) => {
 		}
 		const styledInfo = ctx.styledResolver ? ctx.styledResolver(tag, sf) : null;
 		if (styledInfo) return styledNode(tag, styledInfo, tree, children, sf, ctx);
-		// A known external import (next/image → img, next/link → a, lucide-react
-		// icons → svg) renders real HTML even though its source is unavailable.
-		// The import binding names the package; external-html knows the tag.
-		const binding = moduleBindings(sf).get(tag);
-		const externalTag = binding ? externalTagOf(binding.spec, binding.exported) : null;
-		if (externalTag) return graftChildren({ ...tree, tag: externalTag, via: [tag] }, children, tree);
-		// A known dynamic component (LucideIcon picks an icon at runtime) still
-		// renders real HTML: show that tag, not the wrapper name.
-		const knownTag = knownRenderTag(tag);
-		if (knownTag) return graftChildren({ ...tree, tag: knownTag, via: [tag] }, children, tree);
 		dynamic = true;
 		dynamicRefs.push(tag);
 	}
@@ -855,7 +850,10 @@ const styledNode = (tag, info, usage, children, sf, ctx) => {
 		const body = ctx.bodies.get(info.componentRef);
 		if (body && ctx.depth < MAX_UNFOLD_DEPTH) {
 			const inner = firstComponentNodeIn(body);
-			if (inner) base = buildTree(inner, sf, { ...ctx, depth: ctx.depth + 1, props: {} });
+			if (inner) {
+				const built = buildTree(inner, sf, { ...ctx, depth: ctx.depth + 1, props: {}, local: false });
+				base = ctx.local !== false ? stampUsage(built, usage.line, tag) : built;
+			}
 		}
 		if (!base) base = ctx.resolveTag ? ctx.resolveTag(info.componentRef, {}) : null;
 	}

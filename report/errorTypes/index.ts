@@ -5,7 +5,7 @@
 //   describeComp(comp) -> findings[]
 //
 // Every finding is the same SHAPE, whatever produced it, and every sentence comes
-// from a CODE (`../codes`):
+// from a CODE (the `codes` folder beside this one):
 //
 //   { id, code, params, kind, label, color,      what it says and how it looks
 //     left, right,                                the two places (or one)
@@ -48,11 +48,11 @@ const finding = ({
 	members = null,
 	suffix = "",
 }) => {
-	const kind = kindOfCode(code) ?? KIND.Similar;
+	const kind = kindOfCode(code) ?? KIND.Duplicate;
 	const meta = kindOf(kind);
 	// KIND names WHAT the finding is; SEVERITY (a separate axis) is the small
-	// badge beside it.
-	const severity = severityOf(kind);
+	// badge beside it: a pair's kind is `duplicate`, its severity is the tier.
+	const severity = decision?.tier ?? severityOf(kind);
 	const badge = severityBadge(severity);
 
 	return {
@@ -80,10 +80,12 @@ const finding = ({
 
 const pairFinding = (match) => {
 	const decision = explain(match.decision);
-	const code = match.decision.tier === "error" ? CODE.Duplicate : CODE.Similar;
+	// The KIND is the geometry: a pair is a `duplicate` whatever its tier. How loud
+	// it is comes from the thresholds, not from the kind.
+	const code = CODE.Duplicate;
 	const left = place(match.app);
 	const right = place(match.canon);
-	const fix = code === CODE.Duplicate ? asks.useCanonical(left, right) : asks.none();
+	const fix = asks.useCanonical(left, right);
 
 	return finding({
 		id: `${code}:${left.path}#${left.name}=>${right.path}#${right.name}`,
