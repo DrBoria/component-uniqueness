@@ -6,39 +6,32 @@
 // (`components_findings`, written by the build) and from the live file (computed
 // against the stored facts). One renderer for both is what keeps the two from
 // drifting apart: the message lives here, not in the rule.
+//
+// The sentence is the verdict's OWN sentence (score and category numbers, never
+// a percentage). The KIND is the message id; the ESLint severity is whatever the
+// consumer's config gives the rule, so the descriptor carries none.
 
-import { CODE, REPORT_LIMITS, RULE_ID } from "@md-code/component-uniqueness/constants";
+import { KIND, RULE_ID, VERDICT_KINDS } from "@md-code/component-uniqueness/constants";
+import { DEFAULT_SEVERITY } from "@md-code/component-uniqueness/config/defaults";
+import type { Match } from "@md-code/component-uniqueness/decision-maker";
 
-/** The larger the gap, the more separate the runner-up is: one line, one+ message. */
-const { CANON_TIE } = REPORT_LIMITS;
-
-const DUPLICATE = (name: string, other: string, reason: string) =>
-	`Component "${name}" duplicates the canonical "${other}" (${reason}).`;
-const NEAR = (name: string, other: string, reason: string) =>
-	`Component "${name}" is a near-duplicate of the canonical "${other}" (${reason}).`;
-
-const severityOfTier = (tier: string): "error" | "warn" | null =>
-	tier === "error" ? "error" : tier === "warn" ? "warn" : null;
-
-// The two ends of a pair, reduced to what a finding and the catalog need.
-type Side = {
+/** The two ends of a pair, reduced to what a finding and the catalog need. */
+interface Side {
 	name: string;
 	sourceFile: string;
 	line: number;
 	endLine: number;
 	kind?: string;
-	framework?: unknown;
-};
+}
 
-type SideInput = {
+interface SideInput {
 	name: string;
 	sourceFile?: string;
 	path?: string;
 	line?: number;
 	endLine?: number;
 	kind?: string;
-	framework?: unknown;
-};
+}
 
 const sideOf = (entity: SideInput): Side => ({
 	name: entity.name,
@@ -46,44 +39,44 @@ const sideOf = (entity: SideInput): Side => ({
 	line: entity.line ?? 1,
 	endLine: entity.endLine ?? entity.line ?? 1,
 	kind: entity.kind,
-	framework: entity.framework,
 });
 
-type Match = {
-	app: SideInput;
-	canon: SideInput;
-	decision: { confidence: number; signals?: Record<string, unknown> };
-	tier: string;
-	reason: string;
-};
-
-type Flat = {
+/** One decided pair, flattened: the shape both the rows and the rule read. */
+interface Flat {
 	a: Side;
 	b: Side;
 	confidence: number;
-	tier: string;
+	kind: string;
 	reason: string;
 	aId?: string;
 	bId?: string;
-};
+}
 
-type Hit = { self: Side; other: Side; confidence: number; reason: string; tier: string };
+interface Hit {
+	self: Side;
+	other: Side;
+	confidence: number;
+	reason: string;
+	kind: string;
+}
 
-// One diagnostic per component line: the best match, plus the runner-up when the
-// gap to it is smaller than CANON_TIE. `matches` is the flattened catalog shape
-// ({a, b, confidence, tier, reason}); only pairs touching `relPath` are kept.
-const selectCanonicalLines = (matches: Flat[], relPath: string): Hit[] => {
+/** The message id of a kind: the verdict's geometry, one id per kind. */
+const messageIdOf = (kind: string): string =>
+	VERDICT_KINDS.includes(kind) ? kind : KIND.Duplicate;
+
+/**
+ * One diagnostic per component line: the best match only. The canonical is the
+ * reference and is never the offender, so only pairs whose LEFT side is this
+ * file are kept.
+ */
+const selectCanonicalLines = (matches: readonly Flat[], relPath: string): Hit[] => {
 	const byLine = new Map<string, Hit[]>();
 	for (const match of matches) {
-		// ONE direction: the candidate duplicates a canonical. The canonical is the
-		// reference and is never the offender, so it never gets a diagnostic.
 		const self = match.a;
 		const other = match.b;
 		if (!self || self.sourceFile !== relPath) continue;
 		const key = `${self.name}#${self.line}`;
-		const found = byLine.get(key) ?? [];
-		found.push({ self, other, confidence: match.confidence || 0, reason: match.reason || "", tier: match.tier });
-		byLine.set(key, found);
+		byLine.set(key, [...(byLine.get(key) ?? []), { self, other, confidence: match.confidence || 0, reason: match.reason || "", kind: match.kind }]);
 	}
 	const out: Hit[] = [];
 	for (const candidates of byLine.values()) {
@@ -94,69 +87,38 @@ const selectCanonicalLines = (matches: Flat[], relPath: string): Hit[] => {
 				String(x.other?.name).localeCompare(String(y.other?.name)),
 		);
 		out.push(candidates[0]);
-		const runnerUp = candidates[1];
-		if (runnerUp && candidates[0].confidence - runnerUp.confidence < CANON_TIE) out.push(runnerUp);
 	}
 
 	return out;
 };
 
-// A finding row as the database stores it: 1-based line and column, the rendered
-// message, and the pair it came from (so a database row can be traced back).
-// `severity` is the finding's TIER (1 = a copy, 2 = worth a look): the lint
-// severity is the one the consumer configures for the rule.
-const findingRow = (path: string, hit: Hit) => {
-	const text = hit.tier === "error" ? DUPLICATE : NEAR;
+/** A finding row as the database stores it: 1-based line and column. */
+const findingRow = (path: string, hit: Hit) => ({
+	path,
+	line: hit.self.line,
+	column: 1,
+	endLine: hit.self.endLine,
+	endColumn: 1,
+	// Stored for the catalog's counters only; the descriptor never carries it.
+	severity: DEFAULT_SEVERITY,
+	// The kind is kept beside the rule id: the store has no kind column, and a
+	// stored finding must still answer with the right message id.
+	rule: `${RULE_ID}#${hit.kind}`,
+	message: hit.reason,
+});
 
-	return {
-		path,
-		line: hit.self.line,
-		column: 1,
-		endLine: hit.self.endLine,
-		endColumn: 1,
-		severity: hit.tier === "error" ? 1 : 2,
-		rule: RULE_ID,
-		message: text(hit.self.name, hit.other?.name ?? "", hit.reason),
-	};
-};
-
-const flatten = (matches: Match[]): Flat[] =>
+const flatten = (matches: readonly Match[]): Flat[] =>
 	matches.map((match) => ({
 		a: sideOf(match.app),
 		b: sideOf(match.canon),
-		confidence: match.decision.confidence,
-		tier: match.tier,
+		confidence: match.decision.score,
+		kind: match.kind,
 		reason: match.reason,
 		aId: match.app.sourceFile === undefined ? undefined : `${match.app.sourceFile}#${match.app.line ?? 1}`,
 		bId: match.canon.sourceFile === undefined ? undefined : `${match.canon.sourceFile}#${match.canon.line ?? 1}`,
 	}));
 
-// `decision.signals` is a record of per-signal results, and only a signal that found
-// evidence has a score worth keeping: `components_pairs` stores `null` for the rest.
-const field = (value: unknown, key: string): unknown =>
-	value !== null && typeof value === "object" ? Reflect.get(value, key) : undefined;
-
-const signalScore = (signal: unknown): number | null => {
-	if (field(signal, "hasEvidence") === false) return null;
-	const score = field(signal, "score");
-
-	return typeof score === "number" ? score : null;
-};
-
-const pairRows = (matches: Match[]) =>
-	matches.map((match) => ({
-		a: sideOf(match.app).sourceFile,
-		b: sideOf(match.canon).sourceFile,
-		filter: "kept",
-		signals: JSON.stringify(
-			Object.fromEntries(Object.entries(match.decision.signals ?? {}).map(([key, signal]) => [key, signalScore(signal)])),
-		),
-		confidence: match.decision.confidence,
-		tier: match.tier,
-		reason: match.reason,
-	}));
-
-const filesOf = (matches: Flat[]): Set<string> => {
+const filesOf = (matches: readonly Flat[]): Set<string> => {
 	const files = new Set<string>();
 	for (const match of matches) {
 		if (match.a?.sourceFile) files.add(match.a.sourceFile);
@@ -166,48 +128,63 @@ const filesOf = (matches: Flat[]): Set<string> => {
 	return files;
 };
 
-// One row per component line, whatever its tier: the rule reports all of them,
-// and how loud a finding is comes from the rule's severity in the config.
-const findingsOf = (matches: Flat[]) => {
+/** One row per component line, whatever its kind. */
+const findingsOf = (matches: readonly Flat[]) => {
 	const rows = [];
-	for (const file of [...filesOf(matches)].sort()) rows.push(...selectCanonicalLines(matches, file).map((hit) => findingRow(file, hit)));
+	for (const file of [...filesOf(matches)].sort()) {
+		rows.push(...selectCanonicalLines(matches, file).map((hit) => findingRow(file, hit)));
+	}
 
 	return rows;
 };
 
-// A stored severity (1 = error tier, 2 = warn tier) is the FINDING's tier: the
-// ESLint `messageId` is always the kind `duplicate`, and the severity is what
-// the consumer configured.
-const messageIdOf = (): string => CODE.Duplicate;
+/** What `@md-code/component-uniqueness/report/write` stores per pair. */
+const pairRows = (matches: readonly Match[]) =>
+	matches.map((match) => ({
+		a: sideOf(match.app).sourceFile,
+		b: sideOf(match.canon).sourceFile,
+		filter: "kept",
+		// THE ENGINE'S OWN ANSWER, WHOLE: similarity, the categories with their
+		// weights and items, mass, n, k, validity, volume, confidence, score,
+		// threshold, match — and the kind it decided. A warm run parses this back,
+		// so the page it writes states the same numbers the cold run decided with.
+		signals: JSON.stringify(match.decision),
+		confidence: match.decision.confidence,
+		tier: match.tier,
+		reason: match.reason,
+	}));
 
-// A database row → what `context.report` takes. Columns are stored 1-based (the
-// human convention) and reported 0-based (ESLint's own). The sentence itself is
-// the `reason` the message template interpolates, so no text moves.
-const descriptorOf = (row: {
-	line: number;
-	column: number;
-	endLine: number;
-	endColumn: number;
-	severity: number;
-	message: string;
-}) => ({
+/** The per-signal score of a stored row, `null` when the category observed nothing. */
+const signalScore = (signal: unknown): number | null => {
+	if (signal === null || typeof signal !== "object") return null;
+	const applicable = Reflect.get(signal, "applicable");
+	const score = Reflect.get(signal, "score");
+
+	return applicable === false || typeof score !== "number" ? null : score;
+};
+
+/** The kind a stored row's rule column carries (`md-code-components/x#duplicate`). */
+const kindOfRow = (rule: string): string => {
+	const marker = rule.lastIndexOf("#");
+
+	return marker < 0 ? KIND.Duplicate : messageIdOf(rule.slice(marker + 1));
+};
+
+/** A database row → what `context.report` takes. No severity: the config owns it. */
+const descriptorOf = (row: { line: number; column: number; endLine: number; endColumn: number; rule: string; message: string }) => ({
 	line: row.line,
 	column: Math.max(0, row.column - 1),
 	endLine: row.endLine,
 	endColumn: Math.max(0, row.endColumn - 1),
-	severity: row.severity,
-	messageId: messageIdOf(),
+	messageId: kindOfRow(row.rule),
 	data: { reason: row.message },
 });
 
-// The same rows, straight from a pair list: the editor's path, and the parity test's
-// way of checking that a live file and a built file say the same thing.
-const descriptorsFor = (matches: Flat[], relPath: string) =>
+/** The same rows, straight from a pair list (the editor's path). */
+const descriptorsFor = (matches: readonly Flat[], relPath: string) =>
 	selectCanonicalLines(matches, relPath).map((hit) => descriptorOf(findingRow(relPath, hit)));
 
 export {
-	CANON_TIE,
-	RULE_ID,
 	descriptorOf,
 	descriptorsFor,
 	findingRow,
@@ -218,4 +195,4 @@ export {
 	selectCanonicalLines,
 	signalScore,
 };
-export type { Flat, Hit, Match, Side };
+export type { Flat, Hit, Side };

@@ -1,7 +1,7 @@
 "use strict";
 
 import { INTERACTIVE_TAGS, isPascalCase } from "./dom";
-import { jaccard } from "@md-code/utils/collection";
+import type { FrameworkProfile } from "./candidate";
 
 const EVENT_PREFIX = /^(on|ng|v-on:|@)/;
 
@@ -22,8 +22,8 @@ const walk = (tree, visit) => {
 	for (const child of tree.children || []) walk(child, visit);
 };
 
-const propsOf = (tree) => {
-	const out = new Set();
+const propsOf = (tree): string[] => {
+	const out = new Set<string>();
 	walk(tree, (node) => {
 		for (const name of Object.keys(node.attrs || {})) {
 			if (isEventName(name)) continue;
@@ -33,8 +33,8 @@ const propsOf = (tree) => {
 	return [...out].sort();
 };
 
-const eventsOf = (tree) => {
-	const out = new Set();
+const eventsOf = (tree): string[] => {
+	const out = new Set<string>();
 	walk(tree, (node) => {
 		if (INTERACTIVE_TAGS.has(node.tag)) out.add("click");
 		for (const name of Object.keys(node.attrs || {})) {
@@ -44,8 +44,8 @@ const eventsOf = (tree) => {
 	return [...out].sort();
 };
 
-const namesOf = (tree) => {
-	const out = [];
+const namesOf = (tree): string[] => {
+	const out: string[] = [];
 	walk(tree, (node) => {
 		if (node.tag && isPascalCase(node.tag)) out.push(node.tag);
 	});
@@ -68,7 +68,7 @@ const usagesOf = (tree) => {
 	return out;
 };
 
-const normalizeFramework = (tree, label) => {
+const normalizeFramework = (tree, _label): FrameworkProfile => {
 	const profile = {
 		props: propsOf(tree),
 		events: eventsOf(tree),
@@ -79,32 +79,4 @@ const normalizeFramework = (tree, label) => {
 	return profile;
 };
 
-const shared = (a, b) => {
-	const B = new Set(b || []);
-	return [...new Set(a || [])].filter((item) => B.has(item)).sort();
-};
-
-const smallSetDiscount = (arrA, arrB) => {
-	const A = new Set(arrA || []);
-	const B = new Set(arrB || []);
-	const inter = [...A].filter((x) => B.has(x)).length;
-	const union = A.size + B.size - inter;
-	return union === 0 ? 1 : Math.min(1, union / 2);
-};
-
-const frameworkSimilarity = (a, b, label) => {
-	const A = a || { props: [], events: [], names: [] };
-	const B = b || { props: [], events: [], names: [] };
-	const props = jaccard(A.props, B.props) * smallSetDiscount(A.props, B.props);
-	const events = jaccard(A.events, B.events) * smallSetDiscount(A.events, B.events);
-	const names = jaccard(A.names, B.names);
-	const parts = [];
-	if (A.props.length || B.props.length) parts.push({ w: 0.5, v: props });
-	if (A.events.length || B.events.length) parts.push({ w: 0.2, v: events });
-	if (A.names.length || B.names.length) parts.push({ w: 0.3, v: names });
-	const totalW = parts.reduce((sum, part) => sum + part.w, 0);
-	const score = totalW === 0 ? 0 : parts.reduce((sum, part) => sum + part.w * part.v, 0) / totalW;
-	return { score, props, events, names };
-};
-
-export { normalizeFramework, frameworkSimilarity, propsOf, eventsOf, namesOf, usagesOf, isEventName, eventNameOf };
+export { normalizeFramework, propsOf, eventsOf, namesOf, usagesOf, isEventName, eventNameOf };

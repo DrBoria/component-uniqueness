@@ -12,20 +12,20 @@ const fill = (template, vars) =>
 
 const PHRASES = {
 	// ── Verdicts ────────────────────────────────────────────────────────────
-	duplicate: "{left} duplicates canonical {right} — {confidence} confidence. Use the canonical component instead.",
+  duplicate: "{left} duplicates canonical {right} — score {confidence}. Use the canonical component instead.",
 	missing:
 		"{count} distinct components all matched canonical {right}. A shared component is likely missing — weakest link {confidence}.",
 	rawHtml: "Raw <{tag}> outside the canonical packages — replace with {right}.",
-	part: "{left} copies a part of canonical {right} — {confidence}. Reuse the canonical component.",
+part: "{left} copies a part of canonical {right} — score {confidence}. Reuse the canonical component.",
 
 	// ── Why it matched ──────────────────────────────────────────────────────
-	headline: "{confidence} confidence — {top} contributes {share} of it.",
-	signal: "{label} agrees at {score} ({weight} of the verdict) — it compares {what}.",
-	signalDisagrees: "{label} agrees only at {score} ({weight} of the verdict) — it compares {what}.",
+  headline: "score {confidence} — {top} contributes {share} of it.",
+  signal: "{label} agrees at {score} · weight {weight} — it compares {what}.",
+	signalDisagrees: "{label} agrees only at {score} · weight {weight} — it compares {what}.",
 	signalOff: "{label} has no evidence for this pair, its weight was redistributed.",
 
 	// ── The number itself ───────────────────────────────────────────────────
-	confidence: "confidence {confidence} ({signals})",
+confidence: "score {confidence} ({signals})",
 
 	// ── Why a pair was dismissed (the filters) ──────────────────────────────
 	filtered: "{left} and {right} were filtered out — {reason}",

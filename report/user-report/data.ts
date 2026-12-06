@@ -2,12 +2,12 @@
 
 // ── THE PAGE'S SOURCE: engine verdicts → the document the overview renders ──
 //
-// `writeReports` hands over exactly what the build stored (`verdictsOf(...)` plus
-// the run's counters), and the catalog on disk is that same result flattened for
-// a reader. The PAGE needs one thing the catalog no longer carries: the two
-// component ENTITIES behind a pair — their DOM tree and their framework facts —
-// because the diff gutter, the semantic links and the two snapshot boards are
-// built from them, not from names.
+// The caller hands over exactly what the build decided (`verdictsOf(...)` plus
+// the run's counters) or what the index stored (a warm run, see
+// `index/warm.ts`). The PAGE needs one thing a flattened verdict list would not
+// carry: the two component ENTITIES behind a pair — their DOM tree and their
+// framework facts — because the diff gutter, the semantic links and the two
+// snapshot boards are built from them, not from names.
 //
 // The engine keeps those entities on `matches[].app/canon`, on `dropped[]` and on
 // `missingClusters[]`, and the collectors in ./data index them by `path#name`.
@@ -47,7 +47,7 @@ interface EngineDropped extends EngineMatch {
 	readonly match?: EngineMatch;
 }
 
-/** The result of a build, as `writeReports` receives it. */
+/** The result of a build, as this module receives it. */
 export interface EngineResult {
 	readonly matches?: readonly EngineMatch[];
 	readonly dropped?: readonly EngineDropped[];
@@ -59,8 +59,8 @@ export interface EngineResult {
 	readonly appCount?: number;
 }
 
-/** What `writeReports` passes in: the verdicts, the root they are relative to and
- * the resolved options (the page reads the canonical folders and thresholds from it). */
+/** What the caller passes in: the verdicts, the root they are relative to and
+ * the page's tuning. */
 export interface PageInput {
 	readonly comp: EngineResult;
 	readonly repoRoot: string;

@@ -70,7 +70,7 @@ const findingText = (f, candidates = new Map()) => {
 	const head = [
 		`\`${f.id}\``,
 		`${f.left?.name ?? "—"}  ${loc(f.left)}  →  ${f.right?.name ?? "—"}  ${loc(f.right)}`,
-		`confidence ${f.confidence != null ? f.confidence.toFixed(2) : "—"}${top ? ` · top signal ${top.label}` : ""}`,
+		`score ${(f.score ?? f.confidence) != null ? (f.score ?? f.confidence).toFixed(2) : "—"}${top ? ` · top signal ${top.label}` : ""}`,
 		"",
 	];
 
@@ -108,7 +108,7 @@ const renderHeader = (comp, findings) => {
 };
 
 // One row per verdict: the id (pasteable into the page's deep link), the two
-// names with their locations, the confidence, the signal that decided it and the
+// names with their locations, the score, the signal that decided it and the
 // repair — the same columns utils prints.
 const verdictRows = (rows) =>
 	rows.map((f) => [
@@ -117,25 +117,25 @@ const verdictRows = (rows) =>
 		loc(f.left),
 		`${f.right?.name ?? "—"}`,
 		loc(f.right),
-		`${f.confidence != null ? f.confidence.toFixed(2) : "—"}`,
+		`${(f.score ?? f.confidence) != null ? (f.score ?? f.confidence).toFixed(2) : "—"}`,
 		topSignalOf(f.decision)?.label ?? "",
 		f.fix?.text ?? "",
 	]);
 
 // A verdict tier: the table, then one block per finding with every matcher's own
 // lines (Structure / Styles / Behavior / Accessibility / Framework / Name) — the
-// same per-tab detail the page draws, so a confidence is checkable in a terminal.
+// same per-tab detail the page draws, so a score is checkable in a terminal.
 const renderTier = (tier, findings, candidates) => {
 	const rows = findings
 		.filter((f) => f.kind === KIND.Duplicate && f.tier === tier)
-		.sort((a, b) => (b.confidence ?? 0) - (a.confidence ?? 0));
+		.sort((a, b) => ((b.score ?? b.confidence) ?? 0) - ((a.score ?? a.confidence) ?? 0));
 	if (rows.length === 0) return [];
 	const lines = [];
 	lines.push(`## ${TIER_LABEL[tier]} (${rows.length})`);
 	lines.push("");
 	lines.push(
 		...table(
-			["Id", "Local component", "Location", "Canonical", "Canonical location", "Confidence", "Top signal", "Fix"],
+			["Id", "Local component", "Location", "Canonical", "Canonical location", "Score", "Top signal", "Fix"],
 			verdictRows(rows),
 		),
 	);
@@ -164,8 +164,12 @@ const renderMissing = (findings) => {
 		lines.push("");
 		lines.push(
 			...table(
-				["Component", "Location", "Confidence"],
-				(f.members ?? []).map((m) => [m.name, loc(m), m.confidence != null ? m.confidence.toFixed(2) : "—"]),
+				["Component", "Location", "Score"],
+				(f.members ?? []).map((m) => [
+					m.name,
+					loc(m),
+					(m.score ?? m.confidence) != null ? (m.score ?? m.confidence).toFixed(2) : "—",
+				]),
 			),
 		);
 		lines.push(`**Fix** — ${f.fix?.text ?? ""}`);

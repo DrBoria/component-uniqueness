@@ -11,7 +11,7 @@
 const EVIDENCE_LABELS = Object.freeze({
 	// structure
 	mode: "comparison mode",
-	similarity: "chain similarity",
+	similarity: "chain overlap",
 	quality: "chain quality",
 	minNodeSim: "weakest node match",
 	chainSize: "matched chain length",
@@ -22,7 +22,7 @@ const EVIDENCE_LABELS = Object.freeze({
 	classesDiffer: "class names differ",
 	ceiling: "score ceiling",
 	sizeFactor: "size factor",
-	rootSim: "root similarity",
+	rootSim: "root overlap",
 	rejected: "rejected",
 	// behavior
 	candidateEvents: "events (local)",

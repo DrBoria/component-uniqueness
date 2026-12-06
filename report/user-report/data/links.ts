@@ -470,14 +470,42 @@ const stylesLinks = (model, leftSpan, rightSpan) => {
 	return links;
 };
 
+// The written line of a name inside one side's span: the page's code-diff and
+// the CLI message place the same connection on the same line.
+const lineOfName = (span, name) => {
+	if (!span?.lines || !name) return undefined;
+	const pattern = new RegExp(`(?<![\\w$])${escapeRe(String(name))}(?![\\w$])`, "u");
+	for (let i = 0; i < span.lines.length; i += 1) {
+		if (pattern.test(String(span.lines[i] ?? ""))) return spanStart(span) + i;
+	}
+	return undefined;
+};
+
+const endWithLine = (end, span) => {
+	if (!end) return null;
+	if (typeof end.line === "number") return end;
+	const line = lineOfName(span, end.name);
+
+	return typeof line === "number" ? { ...end, line } : end;
+};
+
+// Every end states where it is written: a link the page can draw is a link the
+// message can name by line, and both read this one answer.
+const withLines = (links, left, right) =>
+	links.map((link) => ({
+		...link,
+		left: endWithLine(link.left, left),
+		right: endWithLine(link.right, right),
+	}));
+
 // All links per signal, keyed by the SIGNAL the tab selects.
 const linksBySignal = (analysis, left, right) => ({
-	structure: structureLinks(analysis.structure),
-	styles: stylesLinks(analysis.styles, left, right),
-	behavior: behaviorLinks(analysis.behavior, left, right),
-	a11y: a11yLinks(analysis.a11y, left, right),
-	framework: frameworkLinks(analysis.framework, left, right),
-	name: nameLinks(analysis.name),
+	structure: withLines(structureLinks(analysis.structure), left, right),
+	styles: withLines(stylesLinks(analysis.styles, left, right), left, right),
+	behavior: withLines(behaviorLinks(analysis.behavior, left, right), left, right),
+	a11y: withLines(a11yLinks(analysis.a11y, left, right), left, right),
+	framework: withLines(frameworkLinks(analysis.framework, left, right), left, right),
+	name: withLines(nameLinks(analysis.name), left, right),
 });
 
 export { linksBySignal, structureLinks, stylesLinks, behaviorLinks, a11yLinks, frameworkLinks, nameLinks };

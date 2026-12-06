@@ -16,7 +16,7 @@ const memberOf = (place, finding) => ({
 	name: place?.name ?? "—",
 	path: place?.path ?? null,
 	line: place?.line ?? null,
-	confidence: finding.confidence,
+	score: finding.score,
 	tier: finding.tier,
 	side: place?.side ?? SIDE.App,
 });
@@ -59,7 +59,7 @@ const buildGroups = (findings) => {
 
 	const groups = [...components.entries()].map(([root, comp]) => {
 		const members = [...comp.members.values()];
-		const confidences = members.map((m) => m.confidence).filter((c) => Number.isFinite(c));
+		const scores = members.map((m) => m.score).filter((c) => Number.isFinite(c));
 		// The group is named after the component that is the problem — the local one
 		// — and it is the kind of the strongest link: a group of duplicates is a
 		// group of duplicates, not a missing-component cluster.
@@ -74,16 +74,16 @@ const buildGroups = (findings) => {
 			members,
 			findingIds: comp.findingIds,
 			count: members.length,
-			maxConfidence: confidences.length ? Math.max(...confidences) : null,
-			minConfidence: confidences.length ? Math.min(...confidences) : null,
+			maxScore: scores.length ? Math.max(...scores) : null,
+			minScore: scores.length ? Math.min(...scores) : null,
 			duplicates: members.filter((m) => m.tier === TIER.Error).length,
 		};
 	});
 
 	return groups
-		.filter((g) => g.count >= 2)
+		.filter((g) => g.count >= 3)
 		.sort(
-			(a, b) => (b.maxConfidence ?? 0) - (a.maxConfidence ?? 0) || b.count - a.count || a.name.localeCompare(b.name),
+			(a, b) => b.count - a.count || (b.minScore ?? 0) - (a.minScore ?? 0) || a.name.localeCompare(b.name),
 		);
 };
 
@@ -102,17 +102,17 @@ const buildClusters = (clusters, pairIdOf) =>
 	(clusters ?? [])
 		.map((cluster) => {
 			const matches = [...(cluster.matches ?? [])].sort(
-				(a, b) => (b.decision?.confidence ?? 0) - (a.decision?.confidence ?? 0),
+				(a, b) => (b.decision?.score ?? b.decision?.confidence ?? 0) - (a.decision?.score ?? a.decision?.confidence ?? 0),
 			);
 			const members = matches.map((match) => ({
 				findingId: pairIdOf(match),
 				...sideOf(match.app),
-				confidence: match.decision?.confidence ?? null,
+				score: match.decision?.score ?? match.decision?.confidence ?? null,
 				tier: match.tier ?? null,
 				sign: signOf(match.decision),
 				side: SIDE.App,
 			}));
-			const confidences = members.map((m) => m.confidence).filter((c) => Number.isFinite(c));
+			const scores = members.map((m) => m.score).filter((c) => Number.isFinite(c));
 			const canon = sideOf(cluster.canon);
 
 			return {
@@ -123,13 +123,14 @@ const buildClusters = (clusters, pairIdOf) =>
 				members: members.map(({ sign, ...member }) => member),
 				sign: members[0]?.sign ?? null,
 				findingIds: members.map((m) => m.findingId).filter(Boolean),
-				count: members.length,
-				maxConfidence: confidences.length ? Math.max(...confidences) : null,
-				minConfidence: confidences.length ? Math.min(...confidences) : null,
+				// Owners, not findings: the canonical plus every local that matched it.
+				count: members.length + (canon.path ? 1 : 0),
+				maxScore: scores.length ? Math.max(...scores) : null,
+				minScore: scores.length ? Math.min(...scores) : null,
 				duplicates: members.filter((m) => m.tier === TIER.Error).length,
 			};
 		})
-		.filter((group) => group.count >= 2)
-		.sort((a, b) => b.count - a.count || (b.maxConfidence ?? 0) - (a.maxConfidence ?? 0));
+		.filter((group) => group.count >= 3)
+		.sort((a, b) => b.count - a.count || (b.minScore ?? 0) - (a.minScore ?? 0));
 
 export { buildClusters, buildGroups };

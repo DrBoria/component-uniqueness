@@ -1,1 +1,15 @@
-{"findings":[{"path":"b.tsx","line":40,"code":"groupOfDuplicates"},{"path":"c.tsx","line":40,"code":"groupOfDuplicates"},{"path":"d.tsx","line":40,"code":"groupOfDuplicates"}]}
+{
+	"findings": [
+		{
+			"path": "canon/a.tsx",
+			"line": 68,
+			"code": "groupOfDuplicates",
+			"severity": "error",
+			"members": [
+				{ "name": "Badge", "path": "b.tsx", "line": 40 },
+				{ "name": "Button", "path": "c.tsx", "line": 39 },
+				{ "name": "StatusLabel", "path": "d.tsx", "line": 39 }
+			]
+		}
+	]
+}

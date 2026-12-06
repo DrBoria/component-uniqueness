@@ -1,29 +1,46 @@
 // The route → screen map. One switch, no state: the hash says which screen is
 // open and what it focuses, the sections draw it.
 
+import { Stack } from "@md-code/components/stack";
 import {
+	FRAME_WORDS,
 	FindingsTable,
 	FolderBrowser,
+	Meta,
 	PairBrowser,
 	SummaryBoard,
+	VerdictPanel,
 	buildHref,
+	pairDecisionOf,
 	type ReportData,
 } from "@md-code/sections/report";
-import { KIND_LIST } from "@md-code/component-uniqueness/constants";
-import { KIND_TILES } from "@md-code/component-uniqueness/report/vocabulary/labels";
+import { EXCLUDED_USAGE } from "@md-code/component-uniqueness/constants";
 import React from "react";
 
 import { CLI_NOTE, engine, snapshotDeps } from "./engines";
-import { GroupTable, PartTable } from "./tables";
-import { MODES, comparedNote, statsOf, statusOf, verdictNote } from "./vocabulary";
+import { MODES, NOUN, comparedNote, memberWord, statsOf, statusOf } from "./vocabulary";
 
 export interface ReportScreenProps {
 	/** The tab the address bar names (already validated by the router). */
 	tab: string;
-	/** The tab's query parameters: `folder`, `id`, `group`. */
+	/** The tab's query parameters: `folder`, `id`. */
 	params: Readonly<Record<string, string>>;
 	data: ReportData;
 }
+
+/**
+ * The shared declarations the open pair was compared WITHOUT. A group row points
+ * at its representative member's pair, exactly as `pairDecisionOf` does.
+ */
+const excludedOf = (data: ReportData, id: string | undefined): readonly string[] => {
+	if (id === undefined) return [];
+	const row = data.findings.find((finding) => finding.id === id);
+	const pairId = row?.pairId ?? id;
+	const pair = data.pairs.find((entry) => entry.findingId === pairId);
+	const value = pair?.excluded;
+
+	return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+};
 
 /** The open tab's screen, with this report's vocabulary installed on it. */
 export const ReportScreen = ({ tab, params, data }: ReportScreenProps) => {
@@ -40,32 +57,43 @@ export const ReportScreen = ({ tab, params, data }: ReportScreenProps) => {
 					cliNote={CLI_NOTE}
 				/>
 			);
+		case "pair": {
+			const excluded = excludedOf(data, params.id);
+
+			return (
+				<Stack as="div">
+					<PairBrowser
+						data={data}
+						selected={params.id}
+						modes={MODES}
+						statusOf={statusOf}
+						hrefOf={(id) => buildHref("pair", { id })}
+						engine={engine}
+						snapshotDeps={snapshotDeps}
+						cliNote={CLI_NOTE}
+						localLabel={`Local ${NOUN}`}
+						canonicalLabel={`Canonical ${NOUN}`}
+						membersLabel={FRAME_WORDS.otherMembers}
+					/>
+					<VerdictPanel config={data.config} decision={pairDecisionOf(data, params.id)} />
+					{excluded.length > 0 && (
+						<Meta>
+							{EXCLUDED_USAGE.Page}
+							{excluded.join(", ")}
+						</Meta>
+					)}
+				</Stack>
+			);
+		}
 		case "findings":
 			return (
 				<FindingsTable
 					data={data}
 					statusOf={statusOf}
-					kinds={KIND_LIST}
-					localLabel="Local component"
-					note={<>of {data.findings.length} · click a row for the diff and the full decision</>}
-					clusters
-				/>
-			);
-		case "groups":
-			return <GroupTable data={data} />;
-		case "parts":
-			return <PartTable data={data} />;
-		case "pair":
-			return (
-				<PairBrowser
-					data={data}
-					selected={params.id}
-					modes={MODES}
-					statusOf={statusOf}
-					hrefOf={(id) => buildHref("pair", { id })}
-					engine={engine}
-					snapshotDeps={snapshotDeps}
-					cliNote={CLI_NOTE}
+					kinds={data.kinds}
+					localLabel={`Local ${NOUN}`}
+					canonicalLabel={`Canonical ${NOUN}`}
+					note={<>of {data.stats.findings} · click a row for the diff and the full decision</>}
 				/>
 			);
 		default:
@@ -74,10 +102,8 @@ export const ReportScreen = ({ tab, params, data }: ReportScreenProps) => {
 					data={data}
 					statusOf={statusOf}
 					stats={statsOf(data)}
-					tiles={KIND_TILES}
 					note={comparedNote(data.meta)}
-					thresholds={verdictNote(data)}
-					memberWord="component(s)"
+					memberWord={memberWord}
 				/>
 			);
 	}

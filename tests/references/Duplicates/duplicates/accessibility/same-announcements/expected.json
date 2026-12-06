@@ -1,0 +1,3 @@
+{
+	"findings": [{ "path": "b.tsx", "line": 3, "code": "duplicate", "severity": 2, "topSign": "accessibility" }]
+}

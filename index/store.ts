@@ -23,16 +23,17 @@
 // a build that dies leaves the previous ready state intact and, at worst, stale
 // markers it will redo. `state` is the only thing a reader checks first.
 
+import { rmSync } from "node:fs";
 import * as path from "node:path";
 
 import { ensureDir } from "@md-code/utils/fs";
-import { ensureSchema, insertMany, openSqlite, stmt, tx } from "@md-code/utils/index";
+import { closeQuiet, databaseExists, ensureSchema, insertMany, openSqlite, stmt, tx, userVersion } from "@md-code/utils/index";
 
 import { QUERY_LIMITS } from "@md-code/component-uniqueness/constants";
 import type { SqliteHandle } from "@md-code/utils/index";
 import type { DatabaseSync } from "node:sqlite";
 import type { Progress } from "@md-code/utils/chain";
-import type { ScopeEntry } from "@md-code/component-uniqueness/corpus";
+import type { ScopeEntry } from "@md-code/component-uniqueness/scope/rules";
 
 /** The connection the whole file takes first: `node:sqlite`'s handle. */
 type Db = DatabaseSync;
@@ -51,8 +52,13 @@ export type PairRecord = {
 	reason: string;
 };
 
-/** The schema version this build writes; see `ensureSchema`. */
-const VERSION = 1;
+/**
+ * The schema version this build writes; see `ensureSchema`. Bumped to 2 when the
+ * `signals` column started carrying the whole engine decision: a row an older
+ * build wrote cannot be read back as a decision, so the file is discarded
+ * instead of migrated.
+ */
+const VERSION = 3;
 
 // The row shapes this tool stores — the columns of the tables whose DDL is
 // below.
@@ -77,6 +83,13 @@ export type FindingRow = {
 
 /** One file's stored facts: its stamp plus the opaque blob a reader decodes. */
 export type FactRow = { path: string; mtimeMs: number; size: number; fingerprint: string; blob: string };
+
+/** One stored group of duplicates: its members and the anchor the row sits at. */
+export type GroupRecord = {
+	id: string;
+	members: string;
+	anchor: string;
+};
 
 // WITHOUT ROWID where the primary key IS the table: a fact is one row per file, a
 // feature is one row per (file, entity, key), and none of them are ever addressed
@@ -127,15 +140,36 @@ CREATE TABLE IF NOT EXISTS components_findings (
 	pair_b TEXT
 );
 CREATE INDEX IF NOT EXISTS components_findings_by_file ON components_findings (path);
+CREATE TABLE IF NOT EXISTS components_groups (
+	id TEXT PRIMARY KEY,
+	members TEXT NOT NULL,
+	anchor TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS meta (
 	key TEXT PRIMARY KEY,
 	value TEXT
 );
 `;
 
+/**
+ * An index written by another schema is DISCARDED, not migrated: every table in
+ * it is a cache of a build, and `ensureSchema` can only replay the DDL — an old
+ * `components_pairs.signals` would survive as rows nobody can read. `0` is a
+ * file that never got a version, which is as foreign as a lower one.
+ */
+const discardForeign = (file: string): void => {
+	if (!databaseExists(file)) return;
+	const probe = openSqlite({ file });
+	const version = userVersion(probe.db);
+	closeQuiet(probe);
+	if (version === VERSION) return;
+	for (const suffix of ["", "-wal", "-shm"]) rmSync(`${file}${suffix}`, { force: true });
+};
+
 /** Open (and create) the index. The parent directory is ours to make. */
 const open = (file: string): SqliteHandle => {
 	ensureDir(path.dirname(file));
+	discardForeign(file);
 	const handle = openSqlite({ file });
 	ensureSchema(handle.db, { version: VERSION, ddl: DDL });
 
@@ -232,6 +266,12 @@ const hasStale = (db: Db): boolean => stmt(db, "SELECT 1 AS one FROM manifest WH
 const clearStale = (db: Db, paths: string[]): void => {
 	for (const path_ of paths) stmt(db, "UPDATE manifest SET stale = 0 WHERE path = ?").run(path_);
 };
+
+/** Mark EVERY manifest row stale: the index was written under another record
+ *  shape, so no stored fact may be reused. `stale = 1` is exactly what
+ *  `diffManifest` reads as "re-parse", so the next build parses every file even
+ *  though none of them changed. The blobs stay until they are replaced. */
+const markAllStale = (db: Db): number => Number(stmt(db, "UPDATE manifest SET stale = 1").run().changes);
 
 const factValues = (row: FactRow) => [row.path, Math.round(row.mtimeMs), row.size, row.fingerprint, row.blob];
 
@@ -340,6 +380,20 @@ const putPairs = (db: Db, rows: PairRecord[]): void => {
 	);
 };
 
+/** Every stored pair, in pair order: the warm run's only source of verdicts. */
+const allPairs = (db: Db): PairRecord[] =>
+	stmt(db, "SELECT a, b, filter, signals, confidence, tier, reason FROM components_pairs ORDER BY a, b")
+		.all()
+		.map((row) => ({
+			a: String(row.a),
+			b: String(row.b),
+			filter: String(row.filter),
+			signals: String(row.signals),
+			confidence: Number(row.confidence),
+			tier: row.tier === null ? "" : String(row.tier),
+			reason: String(row.reason),
+		}));
+
 const clearPairs = (db: Db): void => {
 	db.exec("DELETE FROM components_pairs");
 };
@@ -382,11 +436,32 @@ const clearFindings = (db: Db): void => {
 	db.exec("DELETE FROM components_findings");
 };
 
+const putGroups = (db: Db, rows: GroupRecord[]): void => {
+	insertMany(
+		db,
+		"INSERT OR REPLACE INTO components_groups (id, members, anchor) VALUES (?, ?, ?)",
+		rows.map((row) => [row.id, row.members, row.anchor]),
+	);
+};
+
+const clearGroups = (db: Db): void => {
+	db.exec("DELETE FROM components_groups");
+};
+
+/** The groups of the last build, in the order the build wrote them. */
+const allGroups = (db: Db): GroupRecord[] =>
+	stmt(db, "SELECT id, members, anchor FROM components_groups ORDER BY id")
+		.all()
+		.map((row) => ({ id: String(row.id), members: String(row.members), anchor: String(row.anchor) }));
+
 export {
 	DDL,
 	allFacts,
 	allFeatureKeys,
+	allGroups,
+	allPairs,
 	clearFindings,
+	clearGroups,
 	clearPairs,
 	clearStale,
 	diffManifest,
@@ -400,11 +475,13 @@ export {
 	getProgress,
 	getState,
 	hasStale,
+	markAllStale,
 	open,
 	pathsOf,
 	putFacts,
 	putFeatures,
 	putFindings,
+	putGroups,
 	putPairs,
 	setHeartbeat,
 	setMeta,

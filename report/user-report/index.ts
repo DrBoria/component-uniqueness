@@ -6,7 +6,7 @@
 //   const written = writeOverview(collectOverviewData({ comp, repoRoot, config, candidates }), "reports/component-overview.html");
 //
 // The payload is plain JSON; the presentation is the React app in ./src,
-// compiled on demand by ./build/bundle.js and inlined by ./html/shell.js.
+// compiled at PACKAGE BUILD time by ./build/bundle and inlined by ./html/shell.
 
 import * as path from "node:path";
 import * as fs from "node:fs";

@@ -1,83 +1,81 @@
 "use strict";
 
-// The FRAMEWORK signal: which components each side USES, and what props it
-// PASSES to them. Usage against usage — a `Button` used with `onClick` on both
-// sides is the same framework fact. The props a component ACCEPTS in its
-// parameter list are NOT compared here (that is a different question).
+// ── FRAMEWORK: which child components each side uses, what it passes to them,
+//    and what each component ACCEPTS.
+//
+// Usage against usage: a child component used on both sides is the same framework
+// fact; the props passed to a PAIRED usage are compared per prop name; and the
+// accepted parameter list (`declProps`) is compared interface against interface.
 
-const matchFramework = (candidate, canon) => {
-	const candUsages = (candidate.framework && candidate.framework.usages) || [];
-	const canonUsages = (canon.framework && canon.framework.usages) || [];
+import type { Observation } from "@md-code/utils/evidence/scoring";
 
-	// Match usages by component name, in order (a name used twice pairs by occurrence).
-	const pairs = [];
-	const used = new Set();
-	let cursor = 0;
-	for (const a of candUsages) {
-		let found = -1;
-		for (let j = cursor; j < canonUsages.length; j += 1) {
-			if (!used.has(j) && canonUsages[j].name === a.name) {
-				found = j;
-				break;
-			}
+import { CATEGORY, EVIDENCE_STATE, RULE } from "@md-code/component-uniqueness/constants";
+import type { ComponentRecord, Usage } from "@md-code/component-uniqueness/normalize/candidate";
+
+interface UsagePair {
+	readonly left: Usage;
+	readonly right: Usage;
+	readonly index: number;
+}
+
+const scored = (rule: string, matched: boolean, key: string): Observation => ({
+	category: CATEGORY.Framework,
+	rule,
+	state: matched ? EVIDENCE_STATE.Match : EVIDENCE_STATE.Mismatch,
+	x: matched ? 1 : 0,
+	correlationKey: key,
+});
+
+/** Pair usages by name in document order (a name used twice pairs by occurrence). */
+const pairUsages = (left: readonly Usage[], right: readonly Usage[]): { pairs: UsagePair[]; leftOnly: Usage[]; rightOnly: Usage[] } => {
+	const pairs: UsagePair[] = [];
+	const used = new Set<number>();
+	const leftOnly: Usage[] = [];
+	for (const usage of left) {
+		const found = right.findIndex((other, index) => !used.has(index) && other.name === usage.name);
+		if (found < 0) {
+			leftOnly.push(usage);
+			continue;
 		}
-		if (found === -1) {
-			for (let j = 0; j < cursor; j += 1) {
-				if (!used.has(j) && canonUsages[j].name === a.name) {
-					found = j;
-					break;
-				}
-			}
-		}
-		if (found >= 0) {
-			used.add(found);
-			cursor = found + 1;
-			pairs.push({ left: a, right: canonUsages[found] });
-		}
+		used.add(found);
+		pairs.push({ left: usage, right: right[found], index: pairs.length });
 	}
+	const rightOnly = right.filter((_, index) => !used.has(index));
 
-	const candNames = new Set(candUsages.map((u) => u.name));
-	const canonNames = new Set(canonUsages.map((u) => u.name));
-	const sharedNames = [...candNames].filter((n) => canonNames.has(n));
-	const unionNames = new Set([...candNames, ...canonNames]);
-	const nameSim = unionNames.size === 0 ? 0 : sharedNames.length / unionNames.size;
-
-	let propSame = 0;
-	let propTotal = 0;
-	const details = [];
-	for (const pair of pairs) {
-		const a = new Set(pair.left.props || []);
-		const b = new Set(pair.right.props || []);
-		const inter = [...a].filter((p) => b.has(p)).length;
-		const uni = new Set([...a, ...b]).size;
-		propSame += inter;
-		propTotal += uni;
-		details.push({
-			name: pair.left.name,
-			leftLine: pair.left.line,
-			rightLine: pair.right.line,
-			sharedProps: [...a].filter((p) => b.has(p)).sort(),
-			leftProps: [...a].sort(),
-			rightProps: [...b].sort(),
-		});
-	}
-	const propSim = propTotal === 0 ? 0 : propSame / propTotal;
-
-	// Names dominate (using the same component is the fact); passed props refine it.
-	// No shared usage at all → no framework evidence, score 0 (never a free 0.3).
-	const score = pairs.length === 0 ? 0 : 0.7 * nameSim + 0.3 * propSim;
-
-	return {
-		score,
-		evidence: {
-			candidateUsages: candUsages.map((u) => u.name),
-			canonicalUsages: canonUsages.map((u) => u.name),
-			sharedComponents: sharedNames.sort(),
-			pairs: details,
-			nameSimilarity: nameSim,
-			passedPropSimilarity: propSim,
-		},
-	};
+	return { pairs, leftOnly, rightOnly };
 };
+
+const usageObservations = (candidate: ComponentRecord, canon: ComponentRecord): Observation[] => {
+	const left = candidate.framework?.usages ?? [];
+	const right = canon.framework?.usages ?? [];
+	const { pairs, leftOnly, rightOnly } = pairUsages(left, right);
+	const out: Observation[] = [];
+	for (const pair of pairs) {
+		const key = `usage:${pair.index}`;
+		out.push(scored(RULE.ChildComponent, true, key));
+		const a = new Set(pair.left.props);
+		const b = new Set(pair.right.props);
+		for (const prop of new Set([...a, ...b])) {
+			out.push(scored(RULE.PassedProp, a.has(prop) && b.has(prop), `${key}:${prop}`));
+		}
+	}
+	for (const usage of leftOnly) out.push(scored(RULE.ChildComponent, false, `usage:left:${usage.name}`));
+	for (const usage of rightOnly) out.push(scored(RULE.ChildComponent, false, `usage:right:${usage.name}`));
+
+	return out;
+};
+
+const acceptedPropObservations = (candidate: ComponentRecord, canon: ComponentRecord): Observation[] => {
+	const a = new Set(candidate.declProps ?? []);
+	const b = new Set(canon.declProps ?? []);
+
+	return [...new Set([...a, ...b])].map((prop) => scored(RULE.AcceptedProp, a.has(prop) && b.has(prop), `accept:${prop}`));
+};
+
+/** Child usages, the props passed to paired usages, and the accepted parameters. */
+const matchFramework = (candidate: ComponentRecord, canon: ComponentRecord): Observation[] => [
+	...usageObservations(candidate, canon),
+	...acceptedPropObservations(candidate, canon),
+];
 
 export { matchFramework };

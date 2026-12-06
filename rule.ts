@@ -5,21 +5,29 @@
 // live comparison of this file's text against the facts on disk (the editor path,
 // which never waits). Building the index is `ensure`'s job and it happens once per
 // process; the rule never parses the whole project itself.
+//
+// The rule resolves its options ONCE per process (`index/options`): the worker
+// receives THAT resolved object and never re-defaults it.
 
-import * as path from "node:path";
-
-import { canonicalRoot, relPosix } from "@md-code/utils/fs";
+import { canonicalRoot, relativePathOf } from "@md-code/utils/fs";
 import { isCliEntry } from "@md-code/utils/process";
+import { installFailureHandler } from "@md-code/utils/errors";
 
 import { DEFAULTS, SCHEMA } from "@md-code/component-uniqueness/config/defaults";
 import type { ComponentUniquenessOptions } from "@md-code/component-uniqueness/config/defaults";
 import { ESLINT_SCRIPT, PLUGIN, STATE, TOOL } from "@md-code/component-uniqueness/constants";
+import { resolveOptions } from "@md-code/component-uniqueness/index/options";
+import type { Options } from "@md-code/component-uniqueness/index/options";
 import { ensure, findingsFor, findingsLive } from "@md-code/component-uniqueness/index/workflow";
 import type { EnsureOutcome } from "@md-code/component-uniqueness/index/workflow";
 import { indexBuildFailed, indexBuilding } from "@md-code/component-uniqueness/report/notices";
 
 /** The part of ESLint's `RuleContext` this rule uses — nothing else is touched. */
 type Location = { line: number; column: number };
+
+// The one global failure handler of this workspace is installed as soon as the
+// plugin loads: anything that escapes the rule ends in one announced line.
+installFailureHandler();
 
 type Context = {
 	options: readonly unknown[];
@@ -35,8 +43,6 @@ type Context = {
 	}): void;
 };
 
-const isUnder = (root: string, file: string): boolean => file === root || file.startsWith(root + path.sep);
-
 /** What the rule says instead of a finding when the index is not ready to answer. */
 const unreadyNotice = (outcome: EnsureOutcome): { messageId: string; data: Record<string, string> } => {
 	if (outcome.state === STATE.Building) return { messageId: "indexBuilding", data: { progress: indexBuilding(outcome.progress ?? null) } };
@@ -46,7 +52,7 @@ const unreadyNotice = (outcome: EnsureOutcome): { messageId: string; data: Recor
 
 type Descriptor = { line: number; column: number; endLine: number; endColumn: number; messageId: string; data?: Record<string, string> };
 
-const reportAll = (context: Context, findings: Descriptor[]): void => {
+const reportAll = (context: Context, findings: readonly Descriptor[]): void => {
 	for (const finding of findings)
 		context.report({
 			loc: {
@@ -66,23 +72,40 @@ const meta = {
 	},
 	schema: [SCHEMA],
 	messages: {
-		// The KIND is the geometry: every pair finding reports `duplicate`; its
-		// severity (error/warn) is the one the config gives the rule.
+		// One message id per KIND: the verdict's geometry, never its loudness.
 		duplicate: "{{reason}}",
+		duplicatedPart: "{{reason}}",
+		groupOfDuplicates: "{{reason}}",
 		indexBuilding: "{{progress}}",
 		indexFailed: "{{reason}}",
 	},
 	defaultOptions: [DEFAULTS],
 };
 
+// ONE resolution per process: the same raw options yield the same resolved object.
+let cachedKey = "";
+let cachedOptions: Options | null = null;
+
+const optionsFor = (raw: unknown, root: string): Options => {
+	const key = `${root}\u0000${JSON.stringify(raw ?? {})}`;
+	if (cachedOptions === null || cachedKey !== key) {
+		const given = typeof raw === "object" && raw !== null && !Array.isArray(raw) ? (raw as ComponentUniquenessOptions) : {};
+		cachedOptions = resolveOptions({ ...given, root });
+		cachedKey = key;
+	}
+
+	return cachedOptions;
+};
+
 /** The rule body: one rule id, one severity — the one the config gives it. */
 const create = (context: Context) => {
-	const options = { ...DEFAULTS, ...(context.options[0] as ComponentUniquenessOptions | undefined) };
 	const root = canonicalRoot(context.cwd ?? process.cwd());
 	const filename = canonicalRoot(context.physicalFilename ?? context.filename);
-	if (!isUnder(root, filename)) return {};
-	const rel = relPosix(root, filename);
-	const outcome = ensure({ ...options, root });
+	// A file OUTSIDE the lint root is processed like one inside it: one
+	// root-relative POSIX spelling, and its findings print in that file.
+	const rel = relativePathOf(root, filename);
+	const options = optionsFor(context.options[0], root);
+	const outcome = ensure(options);
 	if (outcome.state !== STATE.Ready) {
 		const notice = unreadyNotice(outcome);
 
@@ -105,7 +128,7 @@ const create = (context: Context) => {
 			const text = context.sourceCode?.text ?? context.getSourceCode().text;
 			const findings = isCliEntry(process.argv[1], ESLINT_SCRIPT)
 				? findingsFor(db, rel)
-				: findingsLive({ ...options, root }, db, rel, text);
+				: findingsLive(options, db, rel, text);
 			reportAll(context, findings);
 		},
 	};

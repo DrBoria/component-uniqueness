@@ -59,6 +59,8 @@ const explain = (decision) => {
 			color: signal.color,
 			what: signal.what,
 			score,
+			// How many valid observations the engine compared for this category.
+			n: sig.n,
 			weight,
 			contribution,
 			applied,
@@ -76,7 +78,7 @@ const explain = (decision) => {
 		why.push({
 			tone: row.score >= 0.6 ? TONE.Agree : TONE.Disagree,
 			signal: row.key,
-			text: fill(template, { label: row.label, score: num(row.score), weight: pct(row.weight), what: row.what }),
+			text: fill(template, { label: row.label, score: num(row.score), weight: row.weight, what: row.what }),
 		});
 	}
 
@@ -87,8 +89,11 @@ const explain = (decision) => {
 		if (text) why.push({ tone: TONE.Veto, signal: SIGNAL.Structure, text });
 	}
 
+	const score = typeof decision.score === "number" ? decision.score : (decision.confidence ?? 0);
+
 	return {
 		confidence: decision.confidence ?? 0,
+		score,
 		tier: decision.tier,
 		verdict,
 		thresholds: decision.thresholds ?? {},
@@ -99,7 +104,7 @@ const explain = (decision) => {
 		headline: (() => {
 			const top = [...rows].sort((a, b) => b.contribution - a.contribution)[0];
 			return fill(PHRASES.headline, {
-				confidence: num(decision.confidence),
+				confidence: num(score),
 				top: top ? top.label : "—",
 				share: pct(top ? top.contribution : 0),
 			});

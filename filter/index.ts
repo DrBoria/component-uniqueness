@@ -1,82 +1,81 @@
 "use strict";
 
-// THE VERDICT PIPELINE around the matcher: the four filters that know why two
-// similar components are NOT a finding, the one-finding-per-pair cut, and the
-// cap on "worth a look" noise. The engine decides HOW similar two components
-// are; this module decides which of those decisions reach a reader.
+// THE VERDICT PIPELINE around the matchers: the filters that express the user's
+// INTENT (a composition and a usage are not copies; two files declared known
+// duplicates excuse each other), the one-finding-per-pair cut, and the grouping
+// of a canonical duplicated by three or more owners.
+//
+// No filter here is a hidden threshold: each one answers a question about what
+// the two components ARE, never how similar they look.
 
-import * as dropChildElement from "@md-code/component-uniqueness/filter/child-element";
-import { findMissingComponents } from "@md-code/component-uniqueness/filter/missing-component";
-import * as dropNoStructure from "@md-code/component-uniqueness/filter/no-structure";
 import * as dropSameImport from "@md-code/component-uniqueness/filter/same-import";
 import * as dropUsages from "@md-code/component-uniqueness/filter/usages";
-import { inComponentsFolder } from "@md-code/component-uniqueness/config/paths";
+import { isKnownDuplicate } from "@md-code/component-uniqueness/filter/known-duplicates";
+import type { Match } from "@md-code/component-uniqueness/decision-maker";
 
-const FILTERS = [dropUsages, dropChildElement, dropNoStructure, dropSameImport];
-const FANOUT_CAP = 2;
-const MIN_CLUSTER = 3;
+const FILTERS = [dropUsages, dropSameImport];
 
-const applyFilters = (matches) => {
-	const kept = [];
-	const dropped = [];
+interface Dropped {
+	match: Match;
+	filter: string;
+	reason: string;
+}
+
+const knownTest = (match: Match, knownDuplicates: readonly string[]): string | null =>
+	isKnownDuplicate(match.app.path, match.canon.path, knownDuplicates)
+		? `${match.app.path} and ${match.canon.path} are declared known duplicates`
+		: null;
+
+const applyFilters = (matches: readonly Match[], knownDuplicates: readonly string[] = []): { kept: Match[]; dropped: Dropped[] } => {
+	const kept: Match[] = [];
+	const dropped: Dropped[] = [];
 	for (const match of matches) {
-		let hit = null;
+		let hit: { filter: string; reason: string } | null = null;
 		for (const filter of FILTERS) {
-			const reason = filter.test(match);
+			const reason: string | null = filter.test(match);
 			if (reason) {
-				hit = { match, filter: filter.name, reason };
+				hit = { filter: filter.name, reason };
 				break;
 			}
 		}
-		if (hit === null) kept.push(match);
-		else dropped.push(hit);
+		const known = hit === null ? knownTest(match, knownDuplicates) : null;
+		if (hit !== null) dropped.push({ match, filter: hit.filter, reason: hit.reason });
+		else if (known !== null) dropped.push({ match, filter: "known-duplicate", reason: known });
+		else kept.push(match);
 	}
 
 	return { kept, dropped };
 };
 
 /** One finding per (candidate, canonical) pair: the better of the two directions. */
-const dedupPairs = (matches) => {
-	const best = new Map();
+const dedupPairs = (matches: readonly Match[]): Match[] => {
+	const best = new Map<string, Match>();
 	for (const match of matches) {
 		const key = [match.app.name, match.canon.name].sort().join("::");
-		const prev = best.get(key);
-		if (prev === undefined || match.decision.confidence > prev.decision.confidence) best.set(key, match);
+		const previous = best.get(key);
+		if (previous === undefined || match.decision.score > previous.decision.score) best.set(key, match);
 	}
 
 	return [...best.values()];
 };
 
-/** At most FANOUT_CAP "worth a look" canons per candidate: a wall of near-misses
- * is not a finding, it is noise. */
-const capSimilarFanout = (matches) => {
-	const keep = new Set(matches.filter((match) => match.decision.tier !== "warn"));
-	const byApp = new Map();
-	for (const match of matches) {
-		if (match.decision.tier !== "warn") continue;
-		byApp.set(match.app.name, [...(byApp.get(match.app.name) ?? []), match]);
-	}
-	for (const group of byApp.values()) {
-		group.sort((a, b) => b.decision.confidence - a.decision.confidence || a.canon.name.localeCompare(b.canon.name));
-		for (const match of group.slice(0, FANOUT_CAP)) keep.add(match);
-	}
+/**
+ * THE VERDICTS of one corpus: filter → dedup. A group of duplicates is not a
+ * kind of verdict: it is the shared component rule over the duplicate pairs,
+ * built by the worker and stored beside them. `compare` is the pair loop from
+ * the workflow, passed in so this module owns no engine call.
+ */
+const verdictsOf = (
+	entities: readonly unknown[],
+	features: readonly unknown[],
+	compare: (entities: readonly unknown[], features: readonly unknown[]) => Match[],
+	knownDuplicates: readonly string[] = [],
+) => {
+	const { kept, dropped } = applyFilters(compare(entities, features), knownDuplicates);
+	const matches = dedupPairs(kept);
 
-	return [...keep];
+	return { matches, dropped, missingClusters: [] };
 };
 
-/** THE VERDICTS of one corpus: filter → dedup → fan-out → clusters. `compare` is
- * `comparePairs` from the workflow, passed in so this module owns no engine call.
- * A pair whose CANDIDATE lives in a shared folder is a layer comparison; a pair from
- * app code is the material for "this canonical is copied in N places" clusters. */
-const verdictsOf = (entities, features, compare, folders = []) => {
-	const { kept, dropped } = applyFilters(compare(entities, features));
-	const deduped = dedupPairs(kept);
-	const inLayer = (match) => inComponentsFolder(match.app.path, folders);
-	const layerMatches = capSimilarFanout(deduped.filter(inLayer));
-	const appMatches = capSimilarFanout(deduped.filter((match) => !inLayer(match)));
-	const { clusters, remaining } = findMissingComponents(appMatches, { minCluster: MIN_CLUSTER });
-
-	return { matches: [...remaining, ...layerMatches], dropped, missingClusters: clusters };
-};
-
-export { applyFilters, capSimilarFanout, dedupPairs, verdictsOf };
+export { applyFilters, dedupPairs, verdictsOf };
+export type { Dropped };

@@ -10,35 +10,22 @@ import { pathToFileURL } from "node:url";
 
 import { createChain } from "@md-code/utils/chain";
 import type { Chain, Json, Outcome, Progress } from "@md-code/utils/chain";
-import { canonicalRoot } from "@md-code/utils/fs";
 import { isCliEntry } from "@md-code/utils/process";
 import type { SignRow } from "./store";
 
-import { DEFAULT_MEMORY, DEFAULTS } from "@md-code/component-uniqueness/config/defaults";
-import {
-	canSeeCanon,
-	normalizeFolders,
-	resolveFramework,
-	resolveStyleSystem,
-} from "@md-code/component-uniqueness/config/paths";
-import {
-	CATALOG_FILE,
-	ESLINT_SCRIPT,
-	INDEX_DIR,
-	INDEX_FILE,
-	REPORTS_DIR,
-	STATE,
-	STATE_COLD,
-	TOOL,
-	isIndexState,
-} from "@md-code/component-uniqueness/constants";
+import { DEFAULTS } from "@md-code/component-uniqueness/config/defaults";
+import { canSeeCanon } from "@md-code/component-uniqueness/config/paths";
+import { ESLINT_SCRIPT, RECORD_VERSION, STATE, STATE_COLD, isIndexState } from "@md-code/component-uniqueness/constants";
 import type { EnsureState, IndexState } from "@md-code/component-uniqueness/constants";
 import { corpusOf, featureKeysOf, featureRowsOf, parseFile } from "@md-code/component-uniqueness/corpus";
-import { decide } from "@md-code/component-uniqueness/decision-maker";
+import { verdictOf } from "@md-code/component-uniqueness/decision-maker";
+import type { Match } from "@md-code/component-uniqueness/decision-maker";
 import { verdictsOf } from "@md-code/component-uniqueness/filter/index";
 import { descriptorOf, descriptorsFor, flatten } from "@md-code/component-uniqueness/findings";
-import { matchSignals } from "@md-code/component-uniqueness/matcher";
-import { getFrameworkMatcher } from "@md-code/component-uniqueness/matcher/framework";
+import { resolveOptions, verdictConfigOf } from "@md-code/component-uniqueness/index/options";
+import type { Options } from "@md-code/component-uniqueness/index/options";
+import type { ComponentRecord } from "@md-code/component-uniqueness/normalize/candidate";
+import * as pkg from "@md-code/component-uniqueness/package.json";
 import {
 	allFacts,
 	featureRows,
@@ -52,9 +39,7 @@ import {
 import { inWorkerThread, nodeAdapter } from "@md-code/utils/chain/node";
 
 const strings = (value) => (Array.isArray(value) ? value.map(String) : []);
-const recordOf = (value) => (value !== null && typeof value === "object" ? value : {});
 const asJson = (value): Json => JSON.parse(JSON.stringify(value));
-const atRoot = (root, value) => (path.isAbsolute(value) ? value : path.resolve(root, value));
 
 /** What `ensure` answers the rule: the database, or why there is nothing to read. */
 type EnsureOutcome = {
@@ -64,70 +49,34 @@ type EnsureOutcome = {
 	message?: string;
 };
 
-/** THE OPTIONS, resolved once by the rule and re-resolved by the worker. */
-const resolveOptions = (input) => {
-	const s = recordOf(input);
-	const root = canonicalRoot(String(s.root ?? process.cwd()));
-	const indexDir = atRoot(root, INDEX_DIR);
-	const memory = recordOf(s.memory);
-	// The rule resolves once and the worker re-resolves what it was handed: the page
-	// therefore arrives already resolved, as `overview`, and must survive the second pass.
-	const overviewPath = s.overviewPath ?? s.overview;
-
-	return {
-		root,
-		indexDir,
-		dbFile: path.join(indexDir, INDEX_FILE),
-		catalogFile: path.join(atRoot(root, REPORTS_DIR), CATALOG_FILE),
-		overview: overviewPath ? atRoot(root, String(overviewPath)) : false,
-		progress: s.progress !== false,
-		profile: s.profile === true,
-		componentsFolder: normalizeFolders(s.componentsFolder),
-		framework: resolveFramework(s.framework),
-		styleSystem: resolveStyleSystem(s.styleSystem),
-		tsconfig: s.tsconfig ? atRoot(root, String(s.tsconfig)) : null,
-		weights: { ...DEFAULTS.weights, ...recordOf(s.weights) },
-		thresholds: { ...DEFAULTS.thresholds, ...recordOf(s.thresholds) },
-		memory: {
-			budgetMb: Number(memory.budgetMb ?? DEFAULT_MEMORY.budgetMb),
-			chunkFiles: Math.max(1, Number(memory.chunkFiles ?? DEFAULT_MEMORY.chunkFiles)),
-		},
-		builderLivenessMs: Math.max(1, Number(s.builderLivenessMs ?? DEFAULTS.builderLivenessMs)),
-	};
-};
-
-/** THE ONE PAIR LOOP: candidate × canonical, through matcher and decision-maker.
+/** THE ONE PAIR LOOP: candidate × canonical, through the matchers and the engine.
  * `canSeeCanon` is the only rule about WHICH canonical a path may duplicate. */
-const comparePairs = (entities, features: SignRow[], o) => {
+const comparePairs = (entities: readonly unknown[], features: readonly unknown[], o: Options): Match[] => {
+	const corpus = entities as (ComponentRecord & { id: string; canonical?: boolean })[];
+	const rows = features as SignRow[];
 	const byId = new Map<string, number>();
-	entities.forEach((entity, i) => byId.set(entity.id, i));
+	corpus.forEach((entity, i) => byId.set(entity.id, i));
 	const byKey = new Map<string, string[]>();
 	const keysById = new Map<string, Set<string>>();
-	for (const row of features) {
+	for (const row of rows) {
 		byKey.set(row.key, [...(byKey.get(row.key) ?? []), row.entity]);
 		keysById.set(row.entity, new Set([...(keysById.get(row.entity) ?? []), row.key]));
 	}
-	const canonNames = new Set(entities.filter((entity) => entity.canonical).map((entity) => entity.name));
-	const frameworkMatcher = getFrameworkMatcher(o.framework);
-	const matches = [];
-	for (const app of entities) {
+	const matches: Match[] = [];
+	const config = verdictConfigOf(o);
+	for (const app of corpus) {
 		const near = new Set<string>();
 		for (const key of keysById.get(app.id) ?? []) for (const id of byKey.get(key) ?? []) near.add(id);
 		for (const id of near) {
-			const canon = entities[byId.get(id) ?? -1];
-			if (canon === undefined || !canon.canonical || canon.id === app.id) continue;
-			if (canon.path === app.path && canon.name === app.name) continue;
-			if (!canSeeCanon(app.path, canon.path, o.componentsFolder)) continue;
-			const matched = matchSignals(app, canon, {
-				canonNames,
-				frameworkMatcher,
-				weights: o.weights,
-				thresholds: o.thresholds,
-			});
-			if (matched.pruned) continue;
-			const decision = decide(app, canon, { signals: matched.signals, weights: o.weights, thresholds: o.thresholds });
-			if (!decision.tier) continue;
-			matches.push({ app, canon, decision, tier: decision.tier, reason: decision.reason });
+			const canon = corpus[byId.get(id) ?? -1];
+			if (canon === undefined || canon.canonical !== true || canon.id === app.id) continue;
+			// A component is not compared with another declaration in its own file: a
+			// wrapper and the thing it wraps are one shape, not two copies of it.
+			if (canon.path === app.path) continue;
+			if (!canSeeCanon(app.path, canon.path, [...o.componentsFolder])) continue;
+			const decision = verdictOf(app, canon, config);
+			if (!decision.match) continue;
+			matches.push({ app, canon, decision, tier: decision.tier, reason: decision.reason, kind: decision.kind });
 		}
 	}
 
@@ -168,6 +117,11 @@ const stateOf = (db): IndexState | typeof STATE_COLD => {
 
 	return isIndexState(state) ? state : STATE_COLD;
 };
+
+/** Was the stored index written by THIS build of the tool? A rebuilt tool never
+ *  answers from rows an older build wrote. */
+const builtByThisVersion = (fingerprint: string | null): boolean =>
+	typeof fingerprint === "string" && fingerprint.startsWith(`${pkg.version}:${RECORD_VERSION}:`);
 
 const chainOf = (o: Session, options): Chain<unknown> => {
 	if (o.chain === null) {
@@ -265,7 +219,7 @@ const ensure = (raw): EnsureOutcome => {
 	if (session === null) return { state: STATE.Failed, message: "the index session was not opened" };
 	const chain = chainOf(session, o);
 	if (!isCliEntry(process.argv[1], ESLINT_SCRIPT)) {
-		if (state === STATE.Ready && !hasStale(db)) return { state: STATE.Ready, db, progress: getProgress(db) };
+		if (state === STATE.Ready && !hasStale(db) && builtByThisVersion(getMeta(db, "fingerprint"))) return { state: STATE.Ready, db, progress: getProgress(db) };
 		// A build this process started, or one a living process owns, is the one to
 		// wait for. An index left `building` by a builder that is gone will never
 		// become ready by waiting, so this process builds it itself.
@@ -310,7 +264,7 @@ const findingsLive = (raw, db, rel, text) => {
 		...featureRows(db, keys).filter((row) => known.has(row.entity)),
 		...featureRowsOf(live),
 	];
-	const { matches } = verdictsOf(entities, features, (apps, rows) => comparePairs(apps, rows, o), o.componentsFolder);
+	const { matches } = verdictsOf(entities, features, (apps, rows) => comparePairs(apps, rows, o), o.knownDuplicates);
 	const flat = flatten(matches).filter((match) => match.a.sourceFile === rel || match.b.sourceFile === rel);
 
 	return descriptorsFor(flat, rel);

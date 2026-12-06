@@ -1,100 +1,6 @@
 "use strict";
 
-import { entries, keys } from "remeda";
-
-const LAYOUT_PROPS = new Set([
-	"display",
-	"position",
-	"top",
-	"right",
-	"bottom",
-	"left",
-	"z-index",
-	"flex-direction",
-	"flex-wrap",
-	"flex-grow",
-	"flex-shrink",
-	"flex-basis",
-	"flex",
-	"align-items",
-	"align-self",
-	"justify-content",
-	"gap",
-	"row-gap",
-	"column-gap",
-	"grid-template-columns",
-	"grid-template-rows",
-	"grid-template-areas",
-	"grid-auto-columns",
-	"grid-auto-rows",
-	"grid-auto-flow",
-	"grid-column",
-	"grid-column-start",
-	"grid-column-end",
-	"grid-row",
-	"grid-row-start",
-	"grid-row-end",
-	"grid-area",
-	"grid-gap",
-	"width",
-	"min-width",
-	"max-width",
-	"height",
-	"min-height",
-	"max-height",
-	"aspect-ratio",
-	"margin",
-	"margin-top",
-	"margin-right",
-	"margin-bottom",
-	"margin-left",
-	"margin-inline",
-	"margin-inline-start",
-	"margin-inline-end",
-	"margin-block",
-	"margin-block-start",
-	"margin-block-end",
-	"padding",
-	"padding-top",
-	"padding-right",
-	"padding-bottom",
-	"padding-left",
-	"padding-inline",
-	"padding-inline-start",
-	"padding-inline-end",
-	"padding-block",
-	"padding-block-start",
-	"padding-block-end",
-	"overflow",
-	"overflow-x",
-	"overflow-y",
-	"overflow-wrap",
-	"text-overflow",
-	"white-space",
-	"font-size",
-	"box-sizing",
-	"object-fit",
-	"object-position",
-	"transform",
-	"translate",
-	"scale",
-	"rotate",
-	"order",
-	"visibility",
-	"float",
-	"clear",
-	"inset",
-	"inset-block",
-	"inset-block-start",
-	"inset-block-end",
-	"inset-inline",
-	"inset-inline-start",
-	"inset-inline-end",
-	"contain",
-	"contain-intrinsic-size",
-]);
-
-const isLayoutProp = (prop) => LAYOUT_PROPS.has(prop);
+import { entries } from "remeda";
 
 const UNRESOLVED_VALUE_RE = /var\(|url\(|@import|calc\(\s*var\(/i;
 
@@ -154,22 +60,10 @@ const mergeProfiles = (a, b) => ({
 	unresolved: [...a.unresolved, ...b.unresolved],
 });
 
-const stylesSimilarity = (a, b, label) => {
-	const A = new Set(keys(a));
-	const B = new Set(keys(b));
-	const inter = [...A].filter((p) => B.has(p));
-	const union = A.size + B.size - inter.length;
-	const score = union === 0 ? 0 : inter.length / union;
-	return score;
-};
-
 export {
-	LAYOUT_PROPS,
-	isLayoutProp,
 	cssTextToStyles,
 	camelToKebab,
 	styleObjectToText,
 	mergeStyles,
 	mergeProfiles,
-	stylesSimilarity,
 };

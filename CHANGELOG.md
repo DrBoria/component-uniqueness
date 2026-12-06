@@ -5,6 +5,18 @@ All notable changes to `@md-code/component-uniqueness` are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.5] - 2026-12-06
+
+### Changed
+
+- Peer range `eslint` `>=8.40.0` → `>=9.30.0`: the canon folders are read through ESLint itself (`new ESLint({ cwd }).lintFiles([dir])` in `dist/scope/linted.js`), so a consumer repo whose config uses flat-config `basePath` fails with `Unexpected key "basePath" found` on anything older than ESLint 9.30 (`@eslint/config-array` 0.21).
+
+## [0.3.4] - 2026-12-06
+
+### Changed
+
+- `@md-code/utils` `^0.0.4`, `@md-code/sections` `^0.0.5`.
+
 ## [0.3.3] - 2026-11-29
 
 ### Changed

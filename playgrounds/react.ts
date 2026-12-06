@@ -464,6 +464,28 @@ const importIdentityOf = (tag: string, sf: ts.SourceFile): ImportIdentity | null
 	return identity;
 };
 
+// ── Usage identity of one tag: what a tag RESOLVES to ───────────────────────
+//
+// A component tag stands for a declaration: one written in the same file
+// (`local`), one imported from another workspace file (`workspace`) or one
+// imported from a package (`package`). Two tags with the same identity are two
+// uses of ONE declaration, which is what the shared-usage filter compares.
+//
+// A styled wrapper imported from a sibling file of the SAME folder is the
+// component's OWN declaration, not a foreign usage: its identity is `null`, so
+// it is never removed as shared.
+const sameFolder = (a: string, b: string): boolean => path.dirname(path.resolve(a)) === path.dirname(path.resolve(b));
+
+const usageIdentityOf = (tag: string, sf, bodies): ImportIdentity | { kind: "local"; file: string; name: string; member: string | null } | null => {
+	if (!tag || isHtmlTag(tag)) return null;
+	if (bodies && bodies.has(tag)) return { kind: "local", file: sf.fileName, name: tag, member: null };
+	const identity = importIdentityOf(tag, sf);
+	if (!identity) return null;
+	if (identity.kind !== "package" && sameFolder(identity.file, sf.fileName)) return null;
+
+	return identity;
+};
+
 const memberTarget = (sf, head, prop) => {
 	let found = null;
 	const fromObject = (obj) => {
@@ -504,7 +526,7 @@ const memberTarget = (sf, head, prop) => {
 	return found;
 };
 
-const resolveTag = (name, fileAbs, depth, props, styledResolver) => {
+const resolveTag = (name, fileAbs, depth, props, styledResolver, usageIdentity) => {
 	const staticProps = Object.entries(props || {})
 		.filter(([, v]) => typeof v === "string")
 		.sort();
@@ -539,8 +561,10 @@ const resolveTag = (name, fileAbs, depth, props, styledResolver) => {
 			nodes: 0,
 			props: {},
 			local: false,
+			usage: usageIdentity ?? null,
 			styledResolver,
-			resolveTag: (tag, nested) => resolveTag(tag, located.file, depth + 1, nested, styledResolver),
+			resolveTag: (tag, nested, nestedUsage) =>
+				resolveTag(tag, located.file, depth + 1, nested, styledResolver, nestedUsage),
 		});
 		// The caller grafts the USAGE children onto this tree; keep the declaration's
 		// own children (a styled wrapper may render its own markup around the slot).
@@ -557,8 +581,10 @@ const resolveTag = (name, fileAbs, depth, props, styledResolver) => {
 		nodes: 0,
 		props: Object.fromEntries(staticProps),
 		local: false,
+		usage: usageIdentity ?? null,
 		styledResolver,
-		resolveTag: (tag, nested) => resolveTag(tag, located.file, depth + 1, nested, styledResolver),
+		resolveTag: (tag, nested, nestedUsage) =>
+			resolveTag(tag, located.file, depth + 1, nested, styledResolver, nestedUsage),
 	});
 	const rawVia = [declName, ...(built?.via || [])];
 	const tree = built && { ...built, via: rawVia.filter((n, i) => i === 0 || n !== rawVia[i - 1]) };
@@ -620,6 +646,11 @@ const buildTree = (node, sf, ctx) => {
 			? stringBranchOf(ts.isIdentifier(opening.tagName) ? opening.tagName : null, sf) || rawTag
 			: rawTag;
 	if (!tag) return null;
+	// WHAT this tag resolves to. A foreign usage stamps the declaration on the
+	// expanded subtree; a same-file component is a `local` identity; a same-folder
+	// styled wrapper is the component's OWN declaration (`null`).
+	const ownUsage = usageIdentityOf(tag, sf, ctx.bodies);
+	const inheritedUsage = ctx.local === false ? (ctx.usage ?? null) : null;
 	const attrs = {};
 	let className = null;
 	const styleObj = {};
@@ -646,7 +677,7 @@ const buildTree = (node, sf, ctx) => {
 	const children = childTrees(node, sf, ctx);
 	const spread = opening.attributes.properties.some((attr) => ts.isJsxSpreadAttribute(attr));
 	if (spread) {
-		children.push({ tag: "children", attrs: {}, className: null, style: null, cssText: "", children: [] });
+		children.push({ tag: "children", attrs: {}, className: null, style: null, cssText: "", children: [], usageOf: inheritedUsage });
 	}
 	const tree: any = {
 		tag,
@@ -668,13 +699,23 @@ const buildTree = (node, sf, ctx) => {
 		// nodes inherit the root usage (see stampLine). `__local` marks root-file JSX.
 		__local: ctx.local !== false,
 		codeName: tag,
+		// WHICH declaration produced this node: its own usage for a component tag,
+		// the enclosing usage for a node expanded from another module, nothing for
+		// the component's own markup.
+		usageOf: ownUsage ?? inheritedUsage,
 	};
 	if (!isHtmlTag(tag) && !ctx.noUnfold) {
 		const body = ctx.bodies.get(tag);
 		if (body && ctx.depth < MAX_UNFOLD_DEPTH) {
 			const inner = firstComponentNodeIn(body);
 			if (inner) {
-				const unfolded = buildTree(inner, sf, { ...ctx, depth: ctx.depth + 1, props: attrs, local: false });
+				const unfolded = buildTree(inner, sf, {
+					...ctx,
+					depth: ctx.depth + 1,
+					props: attrs,
+					local: false,
+					usage: ownUsage,
+				});
 				if (unfolded) {
 					// The SAME rule as a component from another file: a node out of another
 					// component's body is anchored where THIS component writes that component,
@@ -684,7 +725,7 @@ const buildTree = (node, sf, ctx) => {
 				}
 			}
 		}
-		const resolved = ctx.resolveTag ? ctx.resolveTag(tag, attrs) : null;
+		const resolved = ctx.resolveTag ? ctx.resolveTag(tag, attrs, ownUsage) : null;
 		if (resolved) {
 			// Remember the ROOT usage line + name ONLY when this usage is written in the
 			// root file (ctx.local). A library-internal usage (Loader inside Button) is
@@ -711,10 +752,12 @@ const fragmentTree = (node, sf, ctx) => ({
 	style: null,
 	cssText: "",
 	children: childTrees(node, sf, ctx),
+	usageOf: ctx.local === false ? (ctx.usage ?? null) : null,
 });
 
 const childTrees = (node, sf, ctx) => {
 	const children = [];
+	const inheritedUsage = ctx.local === false ? (ctx.usage ?? null) : null;
 	for (const child of node.children || []) {
 		if (isJsxNode(child) || ts.isJsxFragment(child)) {
 			const t = buildTree(child, sf, ctx);
@@ -731,12 +774,12 @@ const childTrees = (node, sf, ctx) => {
 				ts.isIdentifier(child.expression) &&
 				child.expression.text === "children"
 			) {
-				children.push({ tag: "children", attrs: {}, className: null, style: null, cssText: "", children: [] });
+				children.push({ tag: "children", attrs: {}, className: null, style: null, cssText: "", children: [], usageOf: inheritedUsage });
 			}
 		} else if (ts.isJsxText(child)) {
 			const text = child.text.replace(/\s+/g, " ").trim();
 			if (text)
-				children.push({ tag: "text", text, attrs: {}, className: null, style: null, cssText: "", children: [] });
+				children.push({ tag: "text", text, attrs: {}, className: null, style: null, cssText: "", children: [], usageOf: inheritedUsage });
 		}
 	}
 	return children;
@@ -855,7 +898,10 @@ const styledNode = (tag, info, usage, children, sf, ctx) => {
 				base = ctx.local !== false ? stampUsage(built, usage.line, tag) : built;
 			}
 		}
-		if (!base) base = ctx.resolveTag ? ctx.resolveTag(info.componentRef, {}) : null;
+		if (!base)
+			base = ctx.resolveTag
+				? ctx.resolveTag(info.componentRef, {}, usageIdentityOf(info.componentRef, sf, ctx.bodies))
+				: null;
 	}
 	if (base) {
 		const merged = { ...(base.style || {}) };
@@ -878,6 +924,7 @@ const styledNode = (tag, info, usage, children, sf, ctx) => {
 		children,
 		via: [tag],
 		line: usage.line,
+		usageOf: ctx.local === false ? (ctx.usage ?? null) : null,
 	};
 };
 
@@ -1064,7 +1111,8 @@ const parseElements = (fileAbs, canonicalNames, opts) => {
 					nodes: 0,
 					props: {},
 					styledResolver: opts.styledResolver,
-					resolveTag: (name, props) => resolveTag(name, fileAbs, 0, props, opts.styledResolver),
+					resolveTag: (name, props, usage) =>
+						resolveTag(name, fileAbs, 0, props, opts.styledResolver, usage),
 				});
 				if (tree) {
 					const a11y = new Set();
@@ -1126,7 +1174,8 @@ const parseParts = (fileAbs, canonicalNames, opts) => {
 						nodes: 0,
 						props: {},
 						styledResolver: opts.styledResolver,
-						resolveTag: (name, props) => resolveTag(name, fileAbs, 0, props, opts.styledResolver),
+						resolveTag: (name, props, usage) =>
+							resolveTag(name, fileAbs, 0, props, opts.styledResolver, usage),
 					});
 					if (tree && treeSize(tree) >= MIN_PART_NODES) {
 						const rootTag = tagOf(openingOf(n).tagName);
@@ -1215,7 +1264,7 @@ const parseComponents = (fileAbs, canonicalNames, opts) => {
 					depth: 0,
 					nodes: 0,
 					styledResolver: opts.styledResolver,
-					resolveTag: (tag, props) => resolveTag(tag, fileAbs, 0, props, opts.styledResolver),
+					resolveTag: (tag, props, usage) => resolveTag(tag, fileAbs, 0, props, opts.styledResolver, usage),
 				})
 			: null;
 		const rawTree = root ? buildTree(root, sf, { bodies, depth: 0, nodes: 0, noUnfold: true }) : null;
@@ -1275,6 +1324,9 @@ const buildDom = (tree, doc) => {
 	const tag = String(tree.tag || "").toLowerCase();
 	const el = isHtmlTag(tag) ? doc.createElement(tag) : doc.createElement("cu-root");
 	if (!isHtmlTag(tag)) el.__cuTag = String(tree.tag);
+	// The declaration this element came from (see buildTree): the page drops the
+	// shared usages from the SAME reduced tree the matchers scored.
+	el.__cuUsage = tree.usageOf ?? null;
 	for (const [key, value] of entries(tree.attrs || {})) {
 		// JSDOM throws InvalidCharacterError for names that are not XML Names
 		// (e.g. a `$preset` prop leaked from a template literal); skip those.
@@ -1316,16 +1368,19 @@ const buildDom = (tree, doc) => {
 	return el;
 };
 
-const nodesOf = (el, win, baselineOf) => {
-	const kids = [...el.children].flatMap((child) => nodesOf(child, win, baselineOf));
+const nodesOf = (el, win) => {
+	const kids = [...el.children].flatMap((child) => nodesOf(child, win));
 	const compTag = el.tagName === "CU-ROOT" ? el.__cuTag || null : null;
 	if (el.tagName === "CU-ROOT" && !compTag) return kids;
 	const computed = win.getComputedStyle(el);
-	const base = baselineOf(el);
+	// EVERY declaration jsdom resolved, not only the layout props and not only the
+	// values that differ from a bare element: the style rules own the family
+	// lookup, so the tree must carry typography, colours and interaction too.
 	const css = {};
-	for (const prop of style.LAYOUT_PROPS) {
+	for (let index = 0; index < computed.length; index += 1) {
+		const prop = computed.item(index);
 		const value = computed.getPropertyValue(prop).trim();
-		if (value && value !== base.getPropertyValue(prop).trim()) css[prop] = value;
+		if (value) css[prop] = value;
 	}
 	const tag = compTag || el.tagName.toLowerCase();
 	const interactive =
@@ -1340,7 +1395,7 @@ const nodesOf = (el, win, baselineOf) => {
 		.replace(/\s+/g, " ")
 		.trim();
 
-	return [{ tag, css, interactive, text: text || undefined, children: kids }];
+	return [{ tag, css, interactive, text: text || undefined, children: kids, usageOf: el.__cuUsage ?? null }];
 };
 
 let sharedDom = null;
@@ -1364,19 +1419,9 @@ const render = (tree, extra) => {
 	const built = buildDom(tree, doc);
 	if (!built) return { tree: null, available: false };
 	doc.body.appendChild(built);
-	const baselines = new Map();
-	const baselineOf = (el) => {
-		const tag = el.tagName.toLowerCase();
-		if (!baselines.has(tag)) {
-			const bare = doc.createElement(tag);
-			doc.body.appendChild(bare);
-			baselines.set(tag, window.getComputedStyle(bare));
-		}
-		return baselines.get(tag);
-	};
 	let nodes;
 	try {
-		nodes = nodesOf(built, window, baselineOf);
+		nodes = nodesOf(built, window);
 	} finally {
 		doc.body.replaceChildren();
 	}

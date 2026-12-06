@@ -1,6 +1,6 @@
-// This report's own vocabulary, in one place: which counters the summary strip
-// shows, which status key paints a kind, how a pair's modes are named and what
-// the two explanatory paragraphs say.
+// This report's own vocabulary, in one place: the noun it counts, the three
+// kinds of finding, the status key that paints a kind, how a pair's modes are
+// named and what the compared paragraph says.
 //
 // The sections draw the screens; every word and every tone below belongs to the
 // report. A tone is a KEY of the report zone's status map (README §3.4), never a
@@ -8,11 +8,17 @@
 // page does not read it.
 
 import { Stat } from "@md-code/components/stat";
+import { KIND } from "@md-code/component-uniqueness/constants";
 import { SIGNALS } from "@md-code/component-uniqueness/report/vocabulary/labels";
-import { Tone } from "@md-code/sections/report";
 import type { PairMode, ReportData, ReportMeta } from "@md-code/sections/report";
-import { fixed } from "@md-code/utils/format";
 import React from "react";
+
+/** What this report counts, in one word (and its plural). */
+export const NOUN = "component";
+export const NOUNS = "components";
+
+/** One group member as the page prints it: "1 component" / "3 components". */
+export const memberWord = (count: number): string => `${count} ${count === 1 ? NOUN : NOUNS}`;
 
 /** The status key of a vocabulary word the report zone does not name itself. */
 const STATUS_OF: Readonly<Record<string, string>> = {
@@ -23,14 +29,10 @@ const STATUS_OF: Readonly<Record<string, string>> = {
 	a11y: "teal",
 	framework: "violet",
 	name: "gold",
-	// Kinds whose own key is not in the zone's status map.
-	missing: "teal",
-	rawhtml: "rose",
-	part: "violet",
-	dropped: "grey",
-	// The kind names the reports share: the zone names the MEANING, the report
-	// keeps its own word for the kind.
-	duplicate: "danger",
+	// The page's three kinds: a copy, several copies of one shape, a fragment.
+	[KIND.Duplicate]: "danger",
+	[KIND.GroupOfDuplicates]: "violet",
+	[KIND.DuplicatedPart]: "teal",
 	// Severities.
 	error: "danger",
 	warn: "warn",
@@ -49,32 +51,16 @@ export const MODES: readonly PairMode[] = SIGNALS.map((signal) => ({
 	status: statusOf(signal.key),
 }));
 
-/** The counters across the top of the summary, in this report's own order. */
+/** The one counter across the top of the summary: the findings the run produced. */
 export const statsOf = (data: ReportData): React.ReactNode => (
-	<>
-		<Stat label="Findings" value={data.stats.findings} />
-		<Stat label="Errors" value={data.stats.duplicates ?? 0} $status="danger" />
-		<Stat label="Warnings" value={data.stats.warnings ?? 0} $status="warn" />
-		<Stat label="Missing" value={data.stats.missing ?? 0} $status="amber" />
-		<Stat label="Diffs" value={data.stats.pairs} $status="violet" />
-		<Stat label="Groups" value={data.stats.groups} $status="teal" />
-	</>
+	<Stat data-testid="counter-findings" data-value={data.stats.findings} label="Findings" value={data.stats.findings} />
 );
 
 /** What was compared, and against what: the paragraph under the kind tiles. */
 export const comparedNote = (meta: ReportMeta): React.ReactNode => (
 	<>
-		Compared {meta.appCount} app component(s) against {meta.canonCount} canonical component(s) across{" "}
-		{meta.filesScanned} file(s).
-	</>
-);
-
-/** How a pair crosses the two confidence thresholds, and what happens without evidence. */
-export const verdictNote = (data: ReportData): React.ReactNode => (
-	<>
-		A component becomes a <Tone $status="danger">duplicate</Tone> at {fixed(data.decisions?.thresholds?.error ?? Number.NaN)} and{" "}
-		<Tone $status="warn">warning</Tone> at {fixed(data.decisions?.thresholds?.warn ?? Number.NaN)}. A signal with no evidence for
-		the pair has its weight redistributed; every signal&apos;s share is named under the diff.
+		Compared {meta.appCount ?? 0} app {NOUNS} against {meta.canonCount ?? 0} canonical {NOUNS} across{" "}
+		{meta.filesScanned ?? 0} file(s).
 	</>
 );
 

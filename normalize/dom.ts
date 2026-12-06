@@ -1,7 +1,6 @@
 "use strict";
 
 import { render } from "@md-code/component-uniqueness/playgrounds/framework";
-import { isLayoutProp } from "./style";
 
 const HTML_TAGS = new Set([
 	"html",
@@ -173,17 +172,12 @@ const styleObjectToCssText = (obj) => {
 	return parts.join("; ");
 };
 
-const layoutOnly = (node) => ({
-	tag: node.tag,
-	text: node.text || undefined,
-	interactive: !!node.interactive,
-	css: Object.fromEntries(Object.entries(node.css || {}).filter(([prop]) => isLayoutProp(prop))),
-	children: (node.children || []).map(layoutOnly),
-});
-
-const normalizeDom = (tree, opts, label) => {
+// The rendered tree keeps EVERY declaration jsdom resolved for an element — the
+// style rules decide which properties they compare, so no filter may hide a
+// family (typography, colours, interaction) before they see it.
+const normalizeDom = (tree, opts, _label) => {
 	const rendered = render(tree, opts);
-	const domTree = rendered.available && rendered.tree ? layoutOnly(rendered.tree) : null;
+	const domTree = rendered.available && rendered.tree ? rendered.tree : null;
 
 	return { tree: domTree, available: rendered.available };
 };
@@ -191,8 +185,6 @@ const normalizeDom = (tree, opts, label) => {
 export {
 	HTML_TAGS,
 	INTERACTIVE_TAGS,
-	NON_SEMANTIC_TAGS,
-	SEMANTIC_CONTAINER_TAGS,
 	GENERIC_CONTAINER_TAGS,
 	tagAffinity,
 	isPascalCase,

@@ -1,0 +1,10 @@
+{
+	"findings": [
+		{
+			"path": "app/a.tsx",
+			"line": 1,
+			"code": "duplicate",
+			"severity": "error"
+		}
+	]
+}

@@ -33,7 +33,6 @@ const place = (comp) => ({
 });
 
 const conf = (value) => (Number.isFinite(value) ? value.toFixed(2) : "n/a");
-const pct = (value) => (Number.isFinite(value) ? `${Math.round(value * 100)}%` : "n/a");
 
 const finding = ({
 	id,
@@ -93,7 +92,7 @@ const pairFinding = (match) => {
 		params: {
 			left: `\`${left.name}\``,
 			right: `\`${right.name}\``,
-			confidence: `${conf(decision.confidence)} (${pct(decision.confidence)})`,
+			confidence: conf(decision.score),
 		},
 		left: { ...left, side: SIDE.App },
 		right: { ...right, side: SIDE.Canon },
