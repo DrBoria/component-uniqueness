@@ -11,7 +11,9 @@
 
 import { checkConfig } from "@md-code/utils/evidence/scoring";
 import type { CategoryConf, ConfidenceConf, RuleWeights, ScoringConfig } from "@md-code/utils/evidence/scoring";
+import type { ImportAlias } from "@md-code/utils/import-graph";
 
+import { mergeInto, schemaFor } from "@md-code/eslint-plugin/options";
 import {
 	CATEGORY,
 	RULE,
@@ -181,6 +183,9 @@ const DEFAULTS = Object.freeze({
 	styleSystem: "tailwind",
 	// The tsconfig aliases are resolved through; `null` = ts-morph's default.
 	tsconfig: null as string | null,
+	// Import aliases the project declares outside TypeScript (Biome's): `{ name, location }`,
+	// where `name` is the bare import and `location` the folder with its barrel.
+	aliases: Object.freeze([]) as readonly ImportAlias[],
 	// The page. OFF by default (no report unless a config names a path).
 	overviewPath: false as string | false,
 	// Report build progress on stderr.
@@ -212,80 +217,29 @@ type ComponentUniquenessOptions = Partial<{
 	framework: string;
 	styleSystem: string;
 	tsconfig: string | null;
+	aliases: readonly ImportAlias[];
 	overviewPath: string | false | null;
 	progress: boolean;
 	memory: Partial<{ budgetMb: number; chunkFiles: number }>;
 	builderLivenessMs: number;
 }>;
 
-// A JSON-Schema for one default. The value decides the shape: `null` means "path
-// or nothing", an array means "list" (of what its items are), a number means
-// "number". Every nested object forbids unknown keys.
-const schemaOf = (value: unknown): Record<string, unknown> => {
-	if (value === null) return { type: ["string", "null"] };
-	if (Array.isArray(value)) {
-		return { type: "array", items: value.length === 0 ? { type: "string" } : schemaOf(value[0]) };
-	}
-	switch (typeof value) {
-		case "boolean":
-			return { type: "boolean" };
-		case "number":
-			return { type: "number" };
-		case "object": {
-			const fields = Object.entries(value as Record<string, unknown>);
-			const properties = Object.fromEntries(fields.map(([key, nested]) => [key, schemaOf(nested)]));
-
-			return { type: "object", properties, additionalProperties: false };
-		}
-		default:
-			return { type: typeof value };
-	}
-};
-
-// Keys whose accepted forms are wider than the form of their default, and the
-// keys whose values are a closed vocabulary.
-const PATH_OR_SWITCH: ReadonlySet<string> = new Set(["overviewPath"]);
+// The shared module derives one closed schema from the option tree. One key of
+// this rule is wider than its default: `overviewPath` is `false` (no page) or
+// the file to write. Two keys are a closed vocabulary.
+const SPECIAL_SHAPES: Readonly<Record<string, Record<string, unknown>>> = Object.freeze({
+	overviewPath: { type: ["boolean", "string"] },
+	aliases: {
+		type: "array",
+		items: { type: "object", properties: { name: { type: "string" }, location: { type: "string" } }, required: ["name", "location"], additionalProperties: false },
+	},
+});
 const ENUMS: Readonly<Record<string, readonly string[]>> = Object.freeze({
 	framework: SUPPORTED_FRAMEWORKS,
 	styleSystem: SUPPORTED_STYLE_SYSTEMS,
 });
 
-const properties = Object.fromEntries(
-	Object.entries(DEFAULTS).map(([key, value]) => [
-		key,
-		{
-			...schemaOf(value),
-			...(PATH_OR_SWITCH.has(key) ? { type: ["boolean", "string"] } : {}),
-			...(key in ENUMS ? { enum: ENUMS[key] } : {}),
-		},
-	]),
-);
-
-const SCHEMA = Object.freeze({ type: "object", properties, additionalProperties: false });
-
-/** A plain object: the shape a caller writes an override with. */
-const isPlainRecord = (value: unknown): value is Record<string, unknown> => {
-	if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
-	const prototype: unknown = Object.getPrototypeOf(value);
-
-	return prototype === Object.prototype || prototype === null;
-};
-
-/**
- * `override` merged over `base` key by key at EVERY depth: one rule weight or one
- * confidence number is enough to override, the rest of the nested object survives.
- * A non-object (an array included) replaces the base value, `undefined` is skipped.
- */
-const mergeInto = (base: unknown, override: unknown): unknown => {
-	if (!isPlainRecord(base) || !isPlainRecord(override)) return override === undefined ? base : override;
-	const merged: Record<string, unknown> = { ...base };
-	for (const [key, value] of Object.entries(override)) {
-		if (value === undefined) continue;
-		merged[key] = isPlainRecord(value) ? mergeInto(base[key], value) : value;
-	}
-
-	return merged;
-};
+const SCHEMA = schemaFor(DEFAULTS, { shapes: SPECIAL_SHAPES, enums: ENUMS });
 
 /** Merge a caller's options over the defaults (a key left `undefined` is a default). */
 const optionsOf = (input: ComponentUniquenessOptions | null | undefined): typeof DEFAULTS =>

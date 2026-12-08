@@ -13,6 +13,7 @@ import * as path from "node:path";
 
 import { checkConfig } from "@md-code/utils/evidence/scoring";
 import type { ScoringConfig } from "@md-code/utils/evidence/scoring";
+import type { ImportAlias } from "@md-code/utils/import-graph";
 import { canonicalRoot } from "@md-code/utils/fs";
 
 import { DEFAULT_MEMORY, DEFAULTS, optionsOf, scoringOf } from "@md-code/component-uniqueness/config/defaults";
@@ -32,6 +33,7 @@ type Options = {
 	readonly framework: string;
 	readonly styleSystem: string;
 	readonly tsconfig: string | null;
+	readonly aliases: readonly ImportAlias[];
 	readonly scoring: ScoringConfig;
 	readonly genericTagPartial: number;
 	readonly groupMinMembers: number;
@@ -53,6 +55,10 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const isStringArray = (value: unknown): value is readonly string[] =>
 	Array.isArray(value) && value.every((entry: unknown) => typeof entry === "string");
 
+/** `aliases`: a list of `{ name, location }` pairs. */
+const isAliasArray = (value: unknown): value is readonly ImportAlias[] =>
+	Array.isArray(value) && value.every((entry: unknown) => isRecord(entry) && typeof entry.name === "string" && typeof entry.location === "string");
+
 const isNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 
 /** Every field `resolveOptions` writes, checked — a missing one is a broken channel. */
@@ -67,6 +73,7 @@ const isOptions = (value: unknown): value is Options => {
 		typeof value.framework === "string" &&
 		typeof value.styleSystem === "string" &&
 		(value.tsconfig === null || typeof value.tsconfig === "string") &&
+		isAliasArray(value.aliases) &&
 		isRecord(value.scoring) &&
 		isNumber(value.genericTagPartial) &&
 		isNumber(value.groupMinMembers) &&
@@ -120,6 +127,8 @@ const buildOptions = (given: Input): Options => {
 		framework: resolveFramework(options.framework),
 		styleSystem: resolveStyleSystem(options.styleSystem),
 		tsconfig: options.tsconfig ? path.resolve(root, String(options.tsconfig)) : null,
+		// Kept as written: a location is spelled against the root, and one outside it (`../core`) stays relative too.
+		aliases: Array.isArray(options.aliases) ? options.aliases.map((alias) => ({ name: String(alias.name).trim(), location: String(alias.location).trim() })) : [],
 		// THE ENGINE'S CONFIG: validated against the vocabulary, so an unknown
 		// category or rule id is a config error instead of a silently ignored weight.
 		scoring,

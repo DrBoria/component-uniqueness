@@ -33,7 +33,7 @@ import { QUERY_LIMITS } from "@md-code/component-uniqueness/constants";
 import type { SqliteHandle } from "@md-code/utils/index";
 import type { DatabaseSync } from "node:sqlite";
 import type { Progress } from "@md-code/utils/chain";
-import type { ScopeEntry } from "@md-code/component-uniqueness/scope/rules";
+import type { ScopeEntry } from "@md-code/eslint-plugin/scope";
 
 /** The connection the whole file takes first: `node:sqlite`'s handle. */
 type Db = DatabaseSync;

@@ -7,6 +7,7 @@ import * as path from "node:path";
 import { createRequire } from "node:module";
 
 import { groupsOf } from "@md-code/utils/algos";
+import { ensureGraph, planBatchesFor } from "@md-code/utils/import-graph";
 import { chunkRanges } from "@md-code/utils/parallelism";
 import { heapBudget, memoryWatch } from "@md-code/utils/process";
 import { SCORING_VERSION } from "@md-code/utils/evidence/scoring";
@@ -17,6 +18,7 @@ import { digest, hashSnapshot } from "@md-code/utils/hash/node";
 import { createProfiler } from "@md-code/utils/profiler";
 import { stmt, tx as transaction } from "@md-code/utils/index";
 import { workerEntry } from "@md-code/utils/chain/node";
+import { createProgress } from "@md-code/eslint-plugin/progress";
 
 import {
 	canonicalNamesOf,
@@ -48,7 +50,7 @@ import type { GroupPlan, PlanFinding } from "@md-code/component-uniqueness/repor
 import * as pkg from "@md-code/component-uniqueness/package.json";
 import { canonNamesNoFile } from "@md-code/component-uniqueness/report/notices";
 import { writeReport } from "@md-code/component-uniqueness/report/write";
-import { lintedFiles, scopeOf } from "@md-code/component-uniqueness/scope/index";
+import { lintedFiles, scopeOf } from "@md-code/eslint-plugin/scope";
 
 import { canonEntriesOf, canonPlanOf } from "./canon";
 import type { CanonPlan } from "./canon";
@@ -336,11 +338,24 @@ const runPhases = async (db, o, beat) => {
 		const total = Math.max(1, todo.length);
 		setProgress(db, { stage: "normalize", done: 0, total });
 		beat(0, total, "normalize");
+		// THE BATCHES ARE ISLANDS OF THE SHARED IMPORT GRAPH: files that import
+		// one another are written together, leaves first; the batch is the one the
+		// config names (`memory.chunkFiles`), about 50.
+		// The config the rule was given is the config the graph resolves under: the tsconfig's paths,
+		// and the aliases a project without a tsconfig declares.
+		const graph = ensureGraph({ file: path.join(o.indexDir, "..", "shared", "imports.sqlite"), root: o.root, files: entries.map((entry) => path.resolve(o.root, entry.path)), tsconfig: o.tsconfig, aliases: o.aliases });
+		const batches: string[][] = planBatchesFor(graph, todo, Math.max(1, o.memory.chunkFiles)).flatMap((island) => island.parts);
+		graph.close();
+		// A file the graph does not know (it could not be read) is still written.
+		const planned = new Set(batches.flat());
+		for (const rel of todo) if (!planned.has(rel)) batches.push([rel]);
 		// 2. normalize: only the files the manifest calls new or stale, one transaction per chunk
-		for (const range of chunkRanges(todo.length, o.memory.chunkFiles)) {
+		let writtenFiles = 0;
+		for (const batch of batches) {
+			writtenFiles += batch.length;
 			profiler.phase("normalize", (meter) =>
 				transaction(db, () => {
-					for (const rel of todo.slice(range.from, range.to)) {
+					for (const rel of batch) {
 						const source = readSource(path.join(o.root, rel));
 						if (source === null) {
 							dropFacts(db, [rel]);
@@ -362,8 +377,8 @@ const runPhases = async (db, o, beat) => {
 				}),
 			);
 			setHeartbeat(db, Date.now());
-			setProgress(db, { stage: "normalize", done: range.to, total });
-			beat(range.to, total, "normalize");
+			setProgress(db, { stage: "normalize", done: writtenFiles, total });
+			beat(writtenFiles, total, "normalize");
 			noteMemory("normalize");
 		}
 		// 3. features: the blocking keys of every stored component
@@ -512,7 +527,23 @@ const runPhases = async (db, o, beat) => {
 	}
 };
 
-const build = async (raw, beat) => runPhases(open(resolveOptions(raw).dbFile).db, resolveOptions(raw), beat);
+const build = async (raw, beat) => {
+	const o = resolveOptions(raw);
+	// THE COLD BUILD SAYS IT RUNS: one line on stderr while there is something
+	// to build (`progress: false` turns it off); closed when the build is over,
+	// whether it ended well or threw.
+	const progress = createProgress({ tool: TOOL, enabled: o.progress !== false });
+	const beating = (done, total, stage) => {
+		progress({ stage, done, total });
+		beat(done, total, stage);
+	};
+
+	try {
+		return await runPhases(open(o.dbFile).db, o, beating);
+	} finally {
+		progress.end();
+	}
+};
 
 export { build };
 export type BuildOptions = Parameters<typeof build>[0];

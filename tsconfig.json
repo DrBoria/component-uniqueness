@@ -34,7 +34,6 @@
 		"constants.ts",
 		"decision-maker.ts",
 			"config/**/*.ts",
-			"scope/**/*.ts",
 		"index/**/*.ts",
 		"logger/**/*.ts",
 		"evidence/**/*.ts",

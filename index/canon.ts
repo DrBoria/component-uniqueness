@@ -17,9 +17,9 @@ import * as path from "node:path";
 import { canonicalRoot, relPosix } from "@md-code/utils/fs";
 
 import { canonUnreadableConfig } from "@md-code/component-uniqueness/report/notices";
-import { canonFilesOf, isInside, UnreadableConfigError } from "@md-code/component-uniqueness/scope/canon";
-import type { ScopeEntry } from "@md-code/component-uniqueness/scope/index";
-import { statOf } from "@md-code/component-uniqueness/scope/rules";
+import { UnreadableConfigError, canonFilesOf, isInside } from "@md-code/eslint-plugin/scope";
+import { statOf } from "@md-code/eslint-plugin/scope";
+import type { ScopeEntry } from "@md-code/eslint-plugin/scope";
 
 import type { Options } from "./options";
 

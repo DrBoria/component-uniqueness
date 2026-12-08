@@ -224,7 +224,8 @@ messages, and the file, line and score of a row are those of its message.
 
 ```
 index.ts            the barrel: plugin, rule, rules
-rule.ts             the rule: meta, schema, defaultOptions, messages, create
+rule.ts             what this rule hands to the shared shell: the finding ids, how the options
+                    resolve, what the index answers for a file (createRule builds the ESLint rule)
 findings.ts         finding rows and their sentences (one renderer for both paths)
 corpus.ts           the walk, the per-file parse, the blocking keys
 config/defaults.ts  DEFAULTS, and SCHEMA built from it; the evidence rubric
@@ -238,7 +239,12 @@ filter/             usages, same-import copies, known duplicates
 matcher/            per-category similarity
 normalize/          DOM and CSS normalization
 playgrounds/        the React/Angular/Vue and stylesheet parsers
-scope/              which files ESLint lints for this rule, and what a canon folder holds
+rule.ts             what this rule hands to the shared shell: the finding ids, how the options
+                    resolve, what the index answers for a file (createRule builds the ESLint rule)
+@md-code/eslint-plugin  the shared ESLint shell of every md-code rule, imported: which files
+                    ESLint lints for this rule and what a canon folder holds (scope), the option
+                    schema and merge, the rule shell with the one failure handler, the cold-build
+                    progress line
 report/             the page and its data layer; group-message.ts builds a group's message
 ```
 

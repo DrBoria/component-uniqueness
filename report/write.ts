@@ -11,11 +11,10 @@
 // A page that cannot be rendered is ONE sentence on stderr: the lint result is
 // the rule's job, the page is a courtesy.
 
-import * as fs from "node:fs";
 import { createRequire } from "node:module";
-import * as path from "node:path";
 
-import { ensureDir } from "@md-code/utils/fs";
+import { pageWriterOf, writeOverview } from "@md-code/eslint-plugin/report";
+import { getBundle } from "./user-report/build/bundle";
 
 import { DEFAULT_THRESHOLDS, DEFAULT_WEIGHTS } from "@md-code/component-uniqueness/decision-maker";
 import type { Match } from "@md-code/component-uniqueness/decision-maker";
@@ -40,15 +39,13 @@ type ReportResult = {
 	parts: readonly unknown[];
 };
 
-/** The collector and the writer, required lazily: the rule never loads them. */
+/** The collector, required lazily: the rule never loads it. */
 type PageCollector = { collectOverviewData: (input: Record<string, unknown>) => unknown };
-type PageWriter = { writeOverview: (data: unknown, file: string) => unknown };
 
 const lazyRequire = createRequire(__filename);
 
-const loadLayer = (): { data: PageCollector; page: PageWriter } => ({
+const loadLayer = (): { data: PageCollector } => ({
 	data: lazyRequire("./user-report/data") as PageCollector,
-	page: lazyRequire("./user-report") as PageWriter,
 });
 
 /** The tuning the page prints: the engine's own when a pair proves it. */
@@ -63,30 +60,23 @@ const tuningOf = (result: ReportResult): Record<string, unknown> => {
 
 /**
  * The page, when a path is configured: collected from the in-memory result and
- * written in one rename. A failure leaves no page and no console line: the rule's
- * streams carry ESLint's output only.
+ * written in pieces by the one page writer every md-code rule uses, then moved
+ * into place. A page that cannot be written is one sentence on stderr — the
+ * lint result is still the rule's own.
  */
 const writePage = (config: ReportConfig, result: ReportResult): string | null => {
 	if (!config.overviewPath) return null;
-	try {
-		const { data, page } = loadLayer();
-		const payload = data.collectOverviewData({
-			comp: result,
-			repoRoot: config.root,
-			config: { overviewPath: config.overviewPath, ...tuningOf(result) },
-			generatedAt: new Date().toISOString(),
-			// There is no catalog any more, and the page must not name one.
-			catalogPath: null,
-		});
-		const tmp = `${config.overviewPath}.tmp`;
-		ensureDir(path.dirname(config.overviewPath));
-		page.writeOverview(payload, tmp);
-		fs.renameSync(tmp, config.overviewPath);
+	const { data } = loadLayer();
+	const payload = data.collectOverviewData({
+		comp: result,
+		repoRoot: config.root,
+		config: { overviewPath: config.overviewPath, ...tuningOf(result) },
+		generatedAt: new Date().toISOString(),
+		// There is no catalog any more, and the page must not name one.
+		catalogPath: null,
+	});
 
-		return config.overviewPath;
-	} catch {
-		return null;
-	}
+	return writeOverview(config.overviewPath, pageWriterOf({ bundle: getBundle(), title: `Component uniqueness — ${String((payload as { meta?: { repoName?: unknown } }).meta?.repoName ?? "")}`, payloadId: "utils-data" }), payload);
 };
 
 /** What one run wrote: the page, or nothing. */
