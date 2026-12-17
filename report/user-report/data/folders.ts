@@ -2,10 +2,13 @@
 
 import { KIND_LIST } from "@md-code/component-uniqueness/constants";
 
-// The report BY FOLDER. Findings are rolled up into the directory tree they live
-// in — every folder carries the count of each kind of finding BELOW it. Only the
+// The report BY FOLDER. Matches are rolled up into the directory tree they live
+// in — every folder carries the count of each kind of match BELOW it. Only the
 // LOCAL (app) side counts here: the canonical component is the answer, not the
 // problem.
+//
+// The shared folder browser reads the ids of a folder's rows under its own
+// field name: that field is its contract, so it keeps its name here.
 
 const emptyCounts = () => Object.fromEntries([...KIND_LIST.map((k) => [k, 0]), ["total", 0]]);
 
@@ -63,14 +66,14 @@ const finalize = (node) => ({
 	children: [...node.childDirs.values()].sort((a, b) => a.path.localeCompare(b.path)).map(finalize),
 });
 
-const buildFolders = (findings) => {
+const buildFolders = (matches) => {
 	const tree = makeNode(".");
 
-	for (const finding of findings) {
-		const dirPath = dirOf(finding.left?.path);
+	for (const match of matches) {
+		const dirPath = dirOf(match.left?.path);
 		const node = ensureNode(tree, dirPath);
-		node.findings.push(finding.id);
-		bump(tree, dirPath, finding.kind);
+		node.findings.push(match.id);
+		bump(tree, dirPath, match.kind);
 	}
 
 	const root = finalize(tree);

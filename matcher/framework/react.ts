@@ -10,7 +10,7 @@
 import type { Observation } from "@md-code/utils/evidence/scoring";
 
 import { CATEGORY, EVIDENCE_STATE, RULE } from "@md-code/component-uniqueness/constants";
-import type { ComponentRecord, Usage } from "@md-code/component-uniqueness/normalize/candidate";
+import type { ComponentRecord, Usage } from "@md-code/component-uniqueness/normalizer/candidate";
 
 interface UsagePair {
 	readonly left: Usage;

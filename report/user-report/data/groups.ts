@@ -11,17 +11,17 @@ import { signOf } from "./signs";
 
 const placeKey = (place) => `${place?.path ?? ""}#${place?.name ?? ""}`;
 
-const memberOf = (place, finding) => ({
-	findingId: finding.id,
+const memberOf = (place, match) => ({
+	findingId: match.id,
 	name: place?.name ?? "—",
 	path: place?.path ?? null,
 	line: place?.line ?? null,
-	score: finding.score,
-	tier: finding.tier,
+	score: match.score,
+	tier: match.tier,
 	side: place?.side ?? SIDE.App,
 });
 
-const buildGroups = (findings) => {
+const buildGroups = (matches) => {
 	const parent = new Map();
 	const find = (x) => {
 		if (!parent.has(x)) parent.set(x, x);
@@ -42,7 +42,7 @@ const buildGroups = (findings) => {
 		if (ra !== rb) parent.set(ra, rb);
 	};
 
-	const pairs = findings.filter((f) => f.kind === KIND.Duplicate);
+	const pairs = matches.filter((f) => f.kind === KIND.Duplicate);
 	for (const f of pairs) union(placeKey(f.left), placeKey(f.right));
 
 	const components = new Map();
@@ -123,7 +123,7 @@ const buildClusters = (clusters, pairIdOf) =>
 				members: members.map(({ sign, ...member }) => member),
 				sign: members[0]?.sign ?? null,
 				findingIds: members.map((m) => m.findingId).filter(Boolean),
-				// Owners, not findings: the canonical plus every local that matched it.
+				// Owners, not matches: the canonical plus every local that matched it.
 				count: members.length + (canon.path ? 1 : 0),
 				maxScore: scores.length ? Math.max(...scores) : null,
 				minScore: scores.length ? Math.min(...scores) : null,

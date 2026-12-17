@@ -2,10 +2,10 @@
 
 // Assemble the ONE JSON payload the overview renders.
 //
-// The MODEL states facts only: the two source spans (raw lines), the SEMANTIC
+// The MODEL states observations only: the two source spans (raw lines), the SEMANTIC
 // links (which token matches which, per signal), the per-signal scores, the
 // decision and the CLI block. It computes NO diff, NO character range, NO mark —
-// code-diff does all of that in the browser from these facts. The HTML file is
+// code-diff does all of that in the browser from these observations. The HTML file is
 // self-contained: openable from disk, no server, no network, no sidecar files.
 
 import * as path from "node:path";
@@ -20,11 +20,11 @@ import { planGroup } from "./group-plan";
 import { groupConnectionsOf, groupMessageOf } from "@md-code/component-uniqueness/report/group-message";
 import { buildFolders } from "./folders";
 import * as source from "./source";
-import { analyze } from "@md-code/component-uniqueness/report/matchers/index";
+import { analyze } from "@md-code/component-uniqueness/report/observed/index";
 import { linksBySignal } from "./links";
 import { snapshotOf } from "./snapshot";
 import { KIND, SIDE, TIER } from "@md-code/component-uniqueness/constants";
-import { withoutUsageKeys } from "@md-code/component-uniqueness/normalize/usage";
+import { withoutUsageKeys } from "@md-code/component-uniqueness/normalizer/usage";
 import { NAV } from "./tabs";
 
 // A pair (`duplicate`) and a copied part are shown side-by-side; a missing
@@ -49,7 +49,7 @@ const spanForPlace = (repoRoot, item) => {
 };
 
 // The page's «CLI Output» is the rule's message, byte for byte.
-const cliText = (finding) => String(finding.message ?? "");
+const cliText = (row) => String(row.message ?? "");
 
 /** The same lanes with their two ends exchanged: a connection seen from the other file. */
 const swapLinks = (links) => {
@@ -69,17 +69,17 @@ const stringsOfEngine = (engine: unknown, field: "excluded" | "excludedKeys"): s
 	return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
 };
 
-const buildPair = ({ finding, repoRoot, candidates }) => {
-	const left = spanForPlace(repoRoot, finding.left);
-	const right = spanForPlace(repoRoot, finding.right);
+const buildPair = ({ row, repoRoot, candidates }) => {
+	const left = spanForPlace(repoRoot, row.left);
+	const right = spanForPlace(repoRoot, row.right);
 	if (!left || !right || left.missing || right.missing) return null;
 
-	const leftComp = candidates.get(`${finding.left.path}#${finding.left.name}`);
-	const rightComp = candidates.get(`${finding.right?.path}#${finding.right?.name}`);
+	const leftComp = candidates.get(`${row.left.path}#${row.left.name}`);
+	const rightComp = candidates.get(`${row.right?.path}#${row.right?.name}`);
 	// The engine decision (signals keyed by name) and the shared declarations it was
 	// compared WITHOUT. The lanes are built from the SAME reduced records the
 	// matchers scored, so a removed usage never appears as a red ribbon.
-	const engine = finding.evidence?.engine ?? null;
+	const engine = row.evidence?.engine ?? null;
 	const excluded = stringsOfEngine(engine, "excluded");
 	const keys = new Set(stringsOfEngine(engine, "excludedKeys"));
 	const leftRecord = keys.size > 0 && leftComp ? withoutUsageKeys(leftComp, keys) ?? leftComp : leftComp;
@@ -91,24 +91,17 @@ const buildPair = ({ finding, repoRoot, candidates }) => {
 	const snapshots = { left: snapshotOf(leftRecord, left), right: snapshotOf(rightRecord, right) };
 
 	return {
-		findingId: finding.id,
-		kind: finding.kind,
-		columns: [{ path: finding.left.path }, { path: finding.right?.path }],
+		findingId: row.id,
+		kind: row.kind,
+		columns: [{ path: row.left.path }, { path: row.right?.path }],
 		left,
 		right,
 		links,
 		analysis,
 		snapshots,
 		excluded,
-		cli: cliText(finding),
+		cli: cliText(row),
 	};
-};
-
-const countBy = (findings, key) => {
-	const map = new Map();
-	for (const finding of findings) map.set(finding[key], (map.get(finding[key]) ?? 0) + 1);
-
-	return [...map.entries()].map(([value, count]) => ({ value, count }));
 };
 
 /** The page's three kinds, in reading order — the only kinds a row may carry. */
@@ -118,7 +111,7 @@ const PAGE_KINDS = Object.freeze([
 	{ id: KIND.DuplicatedPart, label: "Partials" },
 ]);
 
-/** The page's label for a finding kind. */
+/** The page's label for a match kind. */
 const pageLabel = (kind: string): string => PAGE_KINDS.find((entry) => entry.id === kind)?.label ?? kind;
 
 /** A number the engine stated, or nothing; the page prints a dash for nothing. */
@@ -166,12 +159,12 @@ const configOf = (weights, thresholds) => ({
 
 // A cluster is a group, not a list of pairs, but every member of it still has a
 // diff: the member against the canonical it copies. Those pairs are built here so
-// a group row can open the code of any member — they never become findings, so
+// a group row can open the code of any member — they never become matches, so
 // the table still holds exactly the verdicts the rule reports.
 const clusterPairId = (match) =>
 	`cluster:${match.app?.path ?? match.app?.sourceFile ?? ""}#${match.app?.name ?? ""}=>${match.canon?.path ?? match.canon?.sourceFile ?? ""}#${match.canon?.name ?? ""}`;
 
-const findingOfClusterMatch = (match) => {
+const matchOfClusterMatch = (match) => {
 	const tier = match.tier ?? match.decision?.tier ?? null;
 	const side = (entity, entitySide) => ({
 		name: entity?.name ?? null,
@@ -193,32 +186,32 @@ const findingOfClusterMatch = (match) => {
 };
 
 const collectOverviewData = ({ comp, repoRoot, config = {}, candidates = [], generatedAt }: any) => {
-	const findings = describeComp(comp);
+	const all = describeComp(comp);
 	// The table holds the page's three kinds: whole copies, copied parts and the
 	// groups the run folds. A filtered-out pair, a missing component and a raw-HTML
 	// element are no longer page rows, so they never reach the table.
-	const rows = findings
-		.filter((finding) => DIFFABLE.has(finding.kind))
-		.map(({ confidence, ...finding }) => ({
-			...finding,
-			score: finding.decision?.score ?? confidence ?? null,
+	const rows = all
+		.filter((match) => DIFFABLE.has(match.kind))
+		.map(({ confidence, ...match }) => ({
+			...match,
+			score: match.decision?.score ?? confidence ?? null,
 		}));
 	const candidateMap = new Map(candidates.map((c) => [`${c.path}#${c.name}`, c]));
 
 	const pairs = [];
 	const pairsById = new Map();
-	for (const finding of rows) {
-		if (!DIFFABLE.has(finding.kind)) continue;
-		const pair = buildPair({ finding, repoRoot, candidates: candidateMap });
+	for (const match of rows) {
+		if (!DIFFABLE.has(match.kind)) continue;
+		const pair = buildPair({ row: match, repoRoot, candidates: candidateMap });
 		if (!pair) continue;
 		pairs.push(pair);
-		pairsById.set(finding.id, pair.findingId);
+		pairsById.set(match.id, pair.findingId);
 	}
-	const withPair = rows.map((finding) => ({
-		...finding,
-		label: pageLabel(finding.kind),
-		hasPair: pairsById.has(finding.id),
-		pairId: finding.id,
+	const withPair = rows.map((match) => ({
+		...match,
+		label: pageLabel(match.kind),
+		hasPair: pairsById.has(match.id),
+		pairId: match.id,
 	}));
 	withPair.sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
 
@@ -229,11 +222,11 @@ const collectOverviewData = ({ comp, repoRoot, config = {}, candidates = [], gen
 	const clusterPairsById = new Map();
 	for (const cluster of comp.missingClusters ?? []) {
 		for (const match of cluster.matches ?? []) {
-			const finding = findingOfClusterMatch(match);
-			const pair = buildPair({ finding, repoRoot, candidates: candidateMap });
+			const row = matchOfClusterMatch(match);
+			const pair = buildPair({ row, repoRoot, candidates: candidateMap });
 			if (!pair) continue;
 			pairs.push(pair);
-			clusterPairsById.set(finding.id, pair.findingId);
+			clusterPairsById.set(row.id, pair.findingId);
 		}
 	}
 
@@ -260,14 +253,14 @@ const collectOverviewData = ({ comp, repoRoot, config = {}, candidates = [], gen
 
 		return { name, path: file, line: entity?.line ?? null, endLine: entity?.endLine ?? entity?.line ?? null, kind: entity?.kind ?? null };
 	};
-	const groupFindings = [];
+	const groupMatches = [];
 	const foldedIds = new Set();
 	const foldedMessages = new Map();
 	for (const group of comp.groups ?? []) {
 		if ((group.members ?? []).length < DEFAULTS.groupMinMembers) continue;
 		const plan = planGroup({ members: group.members, canonical: group.anchor }, withPair);
 		if (plan === null) continue;
-		const chosen = withPair.find((finding) => finding.id === plan.chosen.pairId);
+		const chosen = withPair.find((match) => match.id === plan.chosen.pairId);
 		if (!chosen) continue;
 
 		const sources = plan.tabs.flatMap((tab) => {
@@ -288,7 +281,7 @@ const collectOverviewData = ({ comp, repoRoot, config = {}, candidates = [], gen
 		const message = groupMessageOf({ connections: groupConnectionsOf(sources) });
 		const id = `group:${plan.anchor}`;
 		const pair = pairs.find((entry) => entry.findingId === plan.chosen.pairId) ?? null;
-		groupFindings.push({
+		groupMatches.push({
 			...chosen,
 			id,
 			kind: KIND.GroupOfDuplicates,
@@ -330,23 +323,23 @@ const collectOverviewData = ({ comp, repoRoot, config = {}, candidates = [], gen
 		}
 	}
 
-	const members = withPair.map((finding) =>
-		foldedIds.has(finding.id)
-			? { ...finding, kind: KIND.GroupOfDuplicates, folded: true, message: foldedMessages.get(finding.id) ?? finding.message }
-			: finding,
+	const members = withPair.map((match) =>
+		foldedIds.has(match.id)
+			? { ...match, kind: KIND.GroupOfDuplicates, folded: true, message: foldedMessages.get(match.id) ?? match.message }
+			: match,
 	);
-	const rowsOut = [...members, ...groupFindings].sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
+	const rowsOut = [...members, ...groupMatches].sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
 
 	const folders = buildFolders(withPair);
 	const folderCount = (node) => 1 + node.children.reduce((sum, child) => sum + folderCount(child), 0);
-	const roots = new Set(findings.map((f) => (f.left?.path ?? "").split("/")[0]).filter(Boolean));
+	const roots = new Set(all.map((match) => (match.left?.path ?? "").split("/")[0]).filter(Boolean));
 	const weights = { ...DEFAULT_WEIGHTS, ...(config.weights ?? {}) };
 	const thresholds = { ...DEFAULT_THRESHOLDS, ...(config.thresholds ?? {}) };
 
 	const decisions = {};
-	for (const finding of rowsOut) {
-		const raw = finding.evidence?.engine;
-		if (raw) decisions[finding.id] = engineOf(raw);
+	for (const match of rowsOut) {
+		const raw = match.evidence?.engine;
+		if (raw) decisions[match.id] = engineOf(raw);
 	}
 
 	return {
@@ -365,7 +358,7 @@ const collectOverviewData = ({ comp, repoRoot, config = {}, candidates = [], gen
 			roots: [...roots],
 		},
 		stats: {
-			// One per finding the rule reported: a folded member still counts, a
+			// One per match the rule reported: a folded member still counts, a
 			// synthesized group row does not (it re-draws those members).
 			findings: members.length,
 			pairs: pairsById.size,
@@ -374,7 +367,7 @@ const collectOverviewData = ({ comp, repoRoot, config = {}, candidates = [], gen
 		},
 		kinds: PAGE_KINDS.map((kind) => ({
 			...kind,
-			count: members.filter((finding) => finding.kind === kind.id).length,
+			count: members.filter((match) => match.kind === kind.id).length,
 		})),
 		signals: SIGNALS.map((s) => ({ key: s.key, label: s.label, short: s.short, color: s.color, what: s.what })),
 		findings: rowsOut,

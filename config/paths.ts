@@ -7,9 +7,14 @@
 
 import { DEFAULTS } from "@md-code/component-uniqueness/config/defaults";
 import { SUPPORTED_FRAMEWORKS, SUPPORTED_STYLE_SYSTEMS } from "@md-code/component-uniqueness/constants";
-import * as path from "node:path";
 
-import { canonicalRoot, relPosix } from "@md-code/utils/fs";
+import { inFolder } from "@md-code/utils/fs";
+import { rootRelativeFolders } from "@md-code/eslint-plugin/config";
+
+// CU FOLDERS CARRY A TRAILING SLASH ("canon/"); the shared `inFolder` wants the
+// folder WITHOUT one (it appends the separator itself, at a segment edge). One
+// place strips it, so no `startsWith("canon//")` bug hides in a call site.
+const insideFolder = (relPath: string, folder: string): boolean => inFolder(relPath, folder.replace(/\/+$/, ""));
 
 // A component's framework decides how props/events are read; an unknown value is
 // not an error (only the schema enumerates them), it is the default.
@@ -25,42 +30,19 @@ const resolveStyleSystem = (value: unknown) => {
 	return SUPPORTED_STYLE_SYSTEMS.includes(name) ? name : DEFAULTS.styleSystem;
 };
 
-// `["pkg", "./src/ui/"]` → `["pkg/", "src/ui/"]`: posix, trailing slash, so the
-// prefix test is exact (`src/ui` never matches `src/uikit`). A folder may name a
-// place OUTSIDE the analysed repo (`../../packages/components`): the shared fs
-// primitives resolve it (`canonicalRoot`) and `relPosix` says which side of the
-// root it landed on — inside stays relative, outside becomes absolute so the
-// external canon's own paths match.
-const normalizeFolders = (folders: unknown, root?: string): string[] => {
-	if (!Array.isArray(folders)) return [];
-
-	return folders
-		.map((folder) => {
-			if (typeof folder === "string") return folder;
-			if (folder !== null && typeof folder === "object") return String(Reflect.get(folder, "path") ?? "");
-
-			return "";
-		})
-		.map((folder) => folder.replace(/\\/g, "/").replace(/^\.\//, "").replace(/\/+$/, ""))
-		.filter((folder) => folder.length > 0)
-		.map((folder) => {
-			// ONE PATH FORM: a folder is named the way the caller wrote it. An
-			// absolute folder is made relative to the root, so no machine path enters
-			// the index or the page; `../` stays the caller's own `../`.
-			const named =
-				root !== undefined && path.isAbsolute(folder)
-					? relPosix(canonicalRoot(root), canonicalRoot(folder))
-					: folder;
-
-			return `${named}/`;
-		});
-};
+// `["pkg", "./src/ui/"]` → `["pkg/", "src/ui/"]`: the shared Value Object owns
+// the ONE root-relative spelling (an absolute folder is made relative to the
+// root); this tool keeps its trailing `/` so the prefix test is exact
+// (`src/ui` never matches `src/uikit`).
+const normalizeFolders = (folders: unknown, root = ""): string[] => rootRelativeFolders(folders, root).map((folder) => `${folder}/`);
 
 // The layer is the folder's INDEX in the configured list; -1 means "not a
-// canonical folder" (an app dir), which may see every layer.
+// canonical folder" (an app dir), which may see every layer. The containment
+// question is the shared fs one — a segment edge, never a prefix of a longer
+// name (`src/ui` is not `src/uikit`).
 const layerOf = (relPath: string, folders: string[]): number => {
 	let layer = -1;
-	for (let index = 0; index < folders.length; index += 1) if (relPath.startsWith(folders[index])) layer = index;
+	for (let index = 0; index < folders.length; index += 1) if (insideFolder(relPath, folders[index])) layer = index;
 
 	return layer;
 };
@@ -86,14 +68,14 @@ const canSeeCanon = (
 	return appLayer < 0 || canonLayer >= appLayer;
 };
 
-const inCanonicalDir = (relPath: string, dirs: string[]): boolean =>
-	(dirs || []).some((dir) => relPath.startsWith(dir));
+const inCanonicalDir = (relPath: string, dirs: string[]): boolean => (dirs || []).some((dir) => insideFolder(relPath, dir));
 
 export {
 	canSeeCanon,
 	folderRank,
 	inCanonicalDir,
 	inComponentsFolder,
+	insideFolder,
 	layerOf,
 	normalizeFolders,
 	resolveFramework,

@@ -4,7 +4,7 @@
 // imported declaration are two USAGES of it, not two duplicates.
 //
 // The candidates are compared by TypeScript-resolved identity, carried on the
-// parsed record as `resolvedFrom` (see playgrounds/react.ts):
+// parsed record as `resolvedFrom` (see normalizer/react.ts):
 //   workspace: file + declared export name (follows re-exports and aliases)
 //   package:   specifier + exported name + member path (dotted tags)
 // A local name never takes part in the comparison: `import { MenuRow as Row }`

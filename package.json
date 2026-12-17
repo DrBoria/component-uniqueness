@@ -33,15 +33,12 @@
   "exports": {
     ".": "./dist/index.js",
     "./plugin": "./dist/index.js",
-    "./rule": "./dist/rule.js",
     "./config/defaults": "./dist/config/defaults.js",
     "./config/paths": "./dist/config/paths.js",
     "./matcher": "./dist/matcher/index.js",
-    "./matcher/framework": "./dist/matcher/framework/index.js",
-    "./report/user-report": "./dist/report/user-report/index.js",
-    "./report/user-report/data": "./dist/report/user-report/data.js",
+    "./filter": "./dist/filter/index.js",
+    "./rules": "./dist/rules/index.js",
     "./report": "./dist/report/index.js",
-    "./evidence": "./dist/evidence/index.js",
     "./package.json": "./package.json",
     "./*": "./dist/*.js",
     "./*.js": "./dist/*.js"

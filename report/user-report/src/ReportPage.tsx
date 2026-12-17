@@ -30,13 +30,13 @@ export const ReportPage = ({ tab, params, data }: ReportPageProps) => {
 		key: route.key,
 		label: route.label,
 		href: buildHref(route.key),
-		active: tab === route.key || (tab === "pair" && route.key === "findings"),
+		active: tab === route.key || (tab === "pair" && route.key === "matches"),
 	}));
 
 	const lead = (
 		<>
 			<span>
-				<Tone $status="dim">{stats.findings}</Tone> finding(s) · {stats.pairs} pair(s) · {stats.groups}{" "}
+				<Tone $status="dim">{stats.findings}</Tone> match(es) · {stats.pairs} pair(s) · {stats.groups}{" "}
 				group(s)
 			</span>
 			<Meta>In the diff gutter, per group:</Meta>

@@ -10,7 +10,7 @@ import { afterAll, expect, it } from "vitest";
 
 import { messagesOf, runEslint } from "./support/output/cli";
 import { pairSignalsOf, REQUIRED_SIGNAL_KEYS, signalKeysOf } from "./support/output/page";
-import { fingerprintIn, forgeRecordVersion, indexFileOf, versionOf } from "./support/output/record";
+import { fingerprintIn, forgeRecordVersion, storePathOf, versionOf } from "./support/output/record";
 
 // ── WHAT A RUN LEAVES BEHIND ────────────────────────────────────────────────
 //
@@ -60,8 +60,8 @@ const runSheet = (options: { sheetDir: string; ruleOptions?: readonly unknown[];
 const wrapperOf = (ruleOptions: readonly unknown[]): string =>
 	`const base = require("./sheet-eslint.config.cjs"); module.exports = typeof base === "function" ? base(${JSON.stringify(ruleOptions)}) : base;`;
 
-/** The index this package's runs write inside a run folder. */
-const indexFileIn = (runDir: string): string => indexFileOf(runDir, "component-uniqueness", "components.sqlite");
+/** The index this package's runs write inside a run folder: the ONE shared store. */
+const storePathIn = (runDir: string): string => storePathOf(runDir, "component-uniqueness", "components.sqlite");
 
 /** A run folder holding the sheet and a config that asks for the page. */
 const prepareRun = async (runDir: string): Promise<void> => {
@@ -121,7 +121,7 @@ it("a warm run with overviewPath writes the page again", async () => {
 		expect(warm).toEqual(cold);
 
 		// The row the warm run answered from carries the whole decision.
-		const stored = pairSignalsOf(path.join(runDir, "node_modules/.cache/md-code/component-uniqueness/components.sqlite"), "components_pairs");
+		const stored = pairSignalsOf(path.join(runDir, "node_modules/.cache/md-code/index.sqlite"), "components_pairs");
 		expect(stored.length).toBeGreaterThan(0);
 		for (const signals of stored) {
 			const keys = signalKeysOf(signals);
@@ -178,7 +178,7 @@ it("the fingerprint carries the tool's own version", async () => {
 	try {
 		const first = await runEslint({ eslintScript, cwd: runDir });
 		expect(first.code).toBe(1);
-		expect(fingerprintIn(indexFileIn(runDir)).startsWith(`${versionOf(packageDir)}:`)).toBe(true);
+		expect(fingerprintIn(storePathIn(runDir)).startsWith(`${versionOf(packageDir)}:`)).toBe(true);
 	} finally {
 		await fs.rm(runDir, { recursive: true, force: true });
 	}
@@ -190,15 +190,15 @@ it("re-parses every file when the record version changes", async () => {
 	try {
 		const first = await runEslint({ eslintScript, cwd: runDir });
 		expect(first.code).toBe(1);
-		const fingerprint = fingerprintIn(indexFileIn(runDir));
+		const fingerprint = fingerprintIn(storePathIn(runDir));
 
 		// The index now claims a record shape this build does not parse. Not one source
 		// changed, so only invalidating the stored facts puts every file back in the
 		// build — and the rebuilt index states THIS build's record version again.
-		forgeRecordVersion(indexFileIn(runDir), "0");
+		forgeRecordVersion(storePathIn(runDir), "0");
 		const second = await runEslint({ eslintScript, cwd: runDir });
 		expect(second.code).toBe(1);
-		expect(fingerprintIn(indexFileIn(runDir))).toBe(fingerprint);
+		expect(fingerprintIn(storePathIn(runDir))).toBe(fingerprint);
 		expect(messagesOf(second.stdout).filter((row) => row.ruleId === ruleId)).toHaveLength(1);
 	} finally {
 		await fs.rm(runDir, { recursive: true, force: true });

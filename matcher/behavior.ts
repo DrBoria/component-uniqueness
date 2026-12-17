@@ -2,7 +2,7 @@
 
 // ── BEHAVIOR: the AUTHORED handlers, and the interactivity of the tags ──────
 //
-// Two different facts, never merged: which handlers the author wrote (one
+// Two different observations, never merged: which handlers the author wrote (one
 // observation per handler, weighed by its own rule) and what the rendered tag
 // IS (a `<button>` announces interactivity by itself). "Renders a button" is not
 // "wires an onClick" — the old model inferred a click from the tag and could not
@@ -10,38 +10,10 @@
 
 import type { Observation } from "@md-code/utils/evidence/scoring";
 
-import { CATEGORY, DOM_WRAPPER_TAGS, EVIDENCE_STATE, RULE } from "@md-code/component-uniqueness/constants";
-import { handlerRuleOf } from "@md-code/component-uniqueness/config/defaults";
-import { INTERACTIVE_TAGS } from "@md-code/component-uniqueness/normalize/dom";
+import { CATEGORY, EVIDENCE_STATE, RULE } from "@md-code/component-uniqueness/constants";
+import { INTERACTIVE_TAGS } from "@md-code/component-uniqueness/normalizer/dom";
 import { alignmentOf } from "@md-code/component-uniqueness/matcher/structure";
-import type { ComponentRecord, DomNode, TreeNode } from "@md-code/component-uniqueness/normalize/candidate";
-
-/** One handler the author wrote: its attribute, the rule it feeds, its element. */
-interface AuthoredHandler {
-	readonly attribute: string;
-	readonly rule: string;
-	readonly element: number;
-}
-
-const HANDLER_RE = /^on[a-zA-Z]/;
-
-/** The authored tree flattened the same way the rendered one is, handlers kept. */
-const handlersOf = (tree: TreeNode | null | undefined): AuthoredHandler[] => {
-	const out: AuthoredHandler[] = [];
-	let element = -1;
-	const walk = (node: TreeNode): void => {
-		if (!DOM_WRAPPER_TAGS.includes(String(node.tag ?? ""))) element += 1;
-		const own = element;
-		for (const attribute of Object.keys(node.attrs ?? {})) {
-			if (!HANDLER_RE.test(attribute)) continue;
-			out.push({ attribute, rule: handlerRuleOf(attribute).rule, element: own });
-		}
-		for (const child of node.children ?? []) walk(child);
-	};
-	if (tree) walk(tree);
-
-	return out;
-};
+import type { AuthoredHandler, ComponentRecord, DomNode } from "@md-code/component-uniqueness/normalizer/candidate";
 
 const byRule = (handlers: readonly AuthoredHandler[]): Map<string, AuthoredHandler[]> => {
 	const grouped = new Map<string, AuthoredHandler[]>();
@@ -54,8 +26,8 @@ const state = (matched: boolean): Observation["state"] => (matched ? EVIDENCE_ST
 
 /** One observation per authored handler, paired by event name. */
 const handlerObservations = (candidate: ComponentRecord, canon: ComponentRecord): Observation[] => {
-	const left = byRule(handlersOf(candidate.rawTree ?? candidate.tree ?? null));
-	const right = byRule(handlersOf(canon.rawTree ?? canon.tree ?? null));
+	const left = byRule(candidate.behavior ?? []);
+	const right = byRule(canon.behavior ?? []);
 	const rules = [...new Set([...left.keys(), ...right.keys()])].sort();
 	const out: Observation[] = [];
 	for (const rule of rules) {

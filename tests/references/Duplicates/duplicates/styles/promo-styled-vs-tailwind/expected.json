@@ -1,0 +1,11 @@
+{
+        "findings": [
+                {
+                        "path": "b.tsx",
+                        "line": 1,
+                        "code": "duplicate",
+                        "severity": 2,
+                        "topSign": "styles"
+                }
+        ]
+}

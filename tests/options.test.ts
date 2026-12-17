@@ -123,15 +123,23 @@ it("one structure category weight alone does not fail the run", async () => {
 }, 1_200_000);
 
 it("a typo in the options is a config error", async () => {
-	await expect(runSheet([{ decision: { treshold: 0.5 } }])).rejects.toThrow(/treshold/);
+	let message = "";
+	try {
+		await runSheet([{ decision: { treshold: 0.5 } }]);
+	} catch (error) {
+		message = error instanceof Error ? error.message : String(error);
+	}
+	// The strict option schema refuses the run before the rule starts; ESLint's
+	// own message names the unknown key, so the user still learns what to fix.
+	expect(message).toMatch(/treshold/);
 }, 1_200_000);
 
-it("indexPath and indexFile move the index the run builds", async () => {
-	// The defaults put the index under `node_modules/.cache`; these options send it
-	// somewhere else, and the run folder is where the outcome can be read.
-	const run = await runSheet([{ indexPath: "custom/index", indexFile: "custom.sqlite" }]);
+it("concurrency and memory are accepted as rule options", async () => {
+	const base = await baseline();
+	const run = await runSheet([
+		{ concurrency: { normalizeWorkers: 1, matchWorkers: 1 }, memory: { budgetMb: 2048 } },
+	]);
 
-	expect(run.artifacts).toContain("custom/index/custom.sqlite");
-	// Moving the index changes no verdict: the sheet is still the one duplicate.
-	expect(run.messages).toHaveLength(1);
+	expect(base.messages.length).toBeGreaterThan(0);
+	expect(run.messages).toHaveLength(base.messages.length);
 }, 1_200_000);

@@ -5,7 +5,7 @@
 // value and the workflow never branches on it.
 
 import * as react from "./react";
-import type { ComponentRecord } from "@md-code/component-uniqueness/normalize/candidate";
+import type { ComponentRecord } from "@md-code/component-uniqueness/normalizer/candidate";
 import type { Observation } from "@md-code/utils/evidence/scoring";
 
 type FrameworkMatcher = { matchFramework(candidate: ComponentRecord, canon: ComponentRecord): Observation[] };

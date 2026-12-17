@@ -4,9 +4,9 @@
 //
 // The caller hands over exactly what the build decided (`verdictsOf(...)` plus
 // the run's counters) or what the index stored (a warm run, see
-// `index/warm.ts`). The PAGE needs one thing a flattened verdict list would not
+// the workflow). The PAGE needs one thing a flattened verdict list would not
 // carry: the two component ENTITIES behind a pair — their DOM tree and their
-// framework facts — because the diff gutter, the semantic links and the two
+// framework observations — because the diff gutter, the semantic links and the two
 // snapshot boards are built from them, not from names.
 //
 // The engine keeps those entities on `matches[].app/canon`, on `dropped[]` and on
@@ -17,7 +17,7 @@
 
 import { collectOverviewData as collectPageData } from "./data/collect";
 
-/** One component as the engine keeps it: the identity a finding prints. */
+/** One component as the engine keeps it: the identity a match prints. */
 interface EngineSide {
 	readonly name?: string | null;
 	readonly path?: string | null;
@@ -104,7 +104,7 @@ const collectCandidates = (result: EngineResult): EngineSide[] => {
 	return out;
 };
 
-/** The page's payload: findings, pairs, groups, folders and the counters. */
+/** The page's payload: matches, pairs, groups, folders and the counters. */
 const collectOverviewData = (input: PageInput) =>
 	collectPageData({
 		comp: input.comp,

@@ -34,7 +34,7 @@ export interface ReportScreenProps {
  */
 const excludedOf = (data: ReportData, id: string | undefined): readonly string[] => {
 	if (id === undefined) return [];
-	const row = data.findings.find((finding) => finding.id === id);
+	const row = data.findings.find((match) => match.id === id);
 	const pairId = row?.pairId ?? id;
 	const pair = data.pairs.find((entry) => entry.findingId === pairId);
 	const value = pair?.excluded;
@@ -85,7 +85,7 @@ export const ReportScreen = ({ tab, params, data }: ReportScreenProps) => {
 				</Stack>
 			);
 		}
-		case "findings":
+		case "matches":
 			return (
 				<FindingsTable
 					data={data}

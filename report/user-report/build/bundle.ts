@@ -7,9 +7,9 @@
 // reads that asset and nothing else: a published package needs neither esbuild
 // nor React at runtime, and nothing is compiled, cached or written here.
 //
-// When the asset is missing, `getBundle` throws one sentence; `report/write.ts`
+// When the asset is missing, `getBundle` throws one sentence; `report/page.ts`
 // prints it on stderr and the page is "not written" — never a silent fallback and
-// never a write outside the requested artifact.
+// never a write outside the requested output.
 //
 // Required LAZILY from `./html/shell.js`: loading the ESLint rule must never pull
 // in a bundle read.

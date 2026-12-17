@@ -1,8 +1,11 @@
 "use strict";
 
-// The report folder's public surface. `require("./report")` and the published
-// `./report` subpath both resolve here, so the folder exposes ONE barrel named
-// `index` instead of a root-level `report.ts` shim beside it. `TIER_ORDER` is
-// the extra export the old shim carried for its consumers.
-export * from "./cli-report";
-export { TIER_ORDER } from "@md-code/component-uniqueness/constants";
+// THE REPORT (cu's View): its matches, its group messages and its page. The
+// ESLint frame and the console texts come from the shared plugin's `report/cli`
+// and `report/html`; the React page UI lives beside this file under
+// `report/user-report/src`.
+
+export { groupMatches, groupsOfMatches, matchesOfDecisions } from "./match";
+export { writePage } from "./page";
+export type { GroupMatch, GroupRecord } from "./match";
+export type { PageResult } from "./page";

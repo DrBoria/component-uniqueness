@@ -1,6 +1,6 @@
 "use strict";
 
-// A finding states WHAT is wrong; a repair states WHAT TO DO. Every repair is
+// A match states WHAT is wrong; a repair states WHAT TO DO. Every repair is
 // `{ action, text, target }`: a stable id so the UI can label it without parsing
 // the sentence, the sentence from the vocabulary, and the place it points at.
 

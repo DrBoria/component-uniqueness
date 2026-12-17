@@ -20,7 +20,7 @@ import {
 	STYLE_PROPERTIES,
 } from "@md-code/component-uniqueness/constants";
 import { alignmentOf } from "@md-code/component-uniqueness/matcher/structure";
-import type { ComponentRecord, DomNode } from "@md-code/component-uniqueness/normalize/candidate";
+import type { ComponentRecord, DomNode } from "@md-code/component-uniqueness/normalizer/candidate";
 
 /** The family that owns a CSS property, or null when the model compares no such property. */
 const familyOf = (property: string): string | null => {

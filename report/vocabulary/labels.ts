@@ -58,8 +58,8 @@ const signalOf = (key) => SIGNALS.find((s) => s.key === key) ?? SIGNALS[0];
 
 const signalColor = (key) => signalOf(key).color;
 
-// What each KIND of finding IS. KIND and SEVERITY are two axes: the KIND chip
-// names what the finding is; a small SEVERITY badge sits beside it (see
+// What each KIND of match IS. KIND and SEVERITY are two axes: the KIND chip
+// names what the match is; a small SEVERITY badge sits beside it (see
 // SEVERITY_BADGE). `duplicate` carries no KIND chip: its tier (`error` / `warn`)
 // is what the badge already says. They stay in the domain
 // (`KIND`, `KIND_LIST`, `KIND_SEVERITY`) so counting keeps working; only this
@@ -71,7 +71,7 @@ const KINDS = {
 	[KIND.Dropped]: { label: "Filtered out", color: "#6b7788", action: "none — a filter explained it away" },
 };
 
-// The finding kinds that still get a KIND chip, in the domain's order. Used by
+// The match kinds that still get a KIND chip, in the domain's order. Used by
 // the kind filter and any place that enumerates chips; `duplicate`
 // is intentionally absent (the severity badge already names its tier).
 const KIND_CHIPS = Object.freeze(KIND_LIST.filter((k) => k !== KIND.Duplicate));

@@ -3,7 +3,7 @@
 // The SIGN that decided a comparison, as the report prints it: one short name
 // ("struct", "styles", "behav"…) per pair, group or copied part.
 //
-// A decision reaches the page in one of two shapes. A finding carries the
+// A decision reaches the page in one of two shapes. A match carries the
 // EXPLAINED one (`signals` as rows, each with its contribution already
 // computed); the engine's own matches carry the RAW one (`signals` keyed by
 // name). Both answer the same question — which signal produced this verdict —

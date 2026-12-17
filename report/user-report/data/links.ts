@@ -18,7 +18,7 @@
 //   name        the component names themselves
 
 import { wordOf } from "./word";
-import { tagAffinity } from "@md-code/component-uniqueness/normalize/dom";
+import { tagAffinity } from "@md-code/component-uniqueness/normalizer/dom";
 import { percent, shareLabel } from "@md-code/utils/format";
 import { ratio } from "@md-code/utils/math";
 import { stringSimilarity } from "@md-code/utils/similarity/type-similarity";

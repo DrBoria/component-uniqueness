@@ -2,7 +2,7 @@
 
 // ── ONE GROUP, ONE MESSAGE ──────────────────────────────────────────────────
 //
-// A group of duplicates is ONE finding. Its message names every pair inside it
+// A group of duplicates is ONE match. Its message names every pair inside it
 // and, under each pair, the correspondences the page draws as lanes — grouped by
 // the page tab they belong to. Each item is one drawn connection:
 // `name a.tsx:4 ↔ b.tsx:4`.

@@ -3,7 +3,7 @@
 // THE CODES. One table, one id per thing the tool can say about a component.
 // A producer states a CODE plus its PARAMETERS, and every surface renders it
 // through `render()` here: the terminal report, the HTML page and the ESLint
-// message all agree. A new kind of finding is one entry here.
+// message all agree. A new kind of match is one entry here.
 
 import { PHRASES, fill } from "@md-code/component-uniqueness/report/vocabulary/phrases";
 import { CODE, KIND } from "@md-code/component-uniqueness/constants";

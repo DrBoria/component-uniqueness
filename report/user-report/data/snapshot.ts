@@ -2,10 +2,10 @@
 
 // ── THE SNAPSHOT: what the component BECOMES, and what a screen reader SEES ──
 //
-// The MODEL states facts only. A component is written as framework tags
+// The MODEL states observations only. A component is written as framework tags
 // (`Button`, `Field`); the framework expands each into real HTML
 // (`button > span + Icon`). This module flattens that expanded tree into rows the
-// board can draw, and keeps two facts per row:
+// board can draw, and keeps two observations per row:
 //
 //   • the HTML snapshot — the tag the framework rendered, indented by depth, with
 //     the component it came FROM (`via`) so the reader sees `Button → button`;

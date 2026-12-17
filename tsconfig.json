@@ -29,18 +29,13 @@
 	},
 	"include": [
 		"index.ts",
-		"rule.ts",
-		"findings.ts",
 		"constants.ts",
 		"decision-maker.ts",
-			"config/**/*.ts",
-		"index/**/*.ts",
-		"logger/**/*.ts",
-		"evidence/**/*.ts",
+		"config/**/*.ts",
+		"rules/**/*.ts",
+		"normalizer/**/*.ts",
 		"matcher/**/*.ts",
-		"normalize/**/*.ts",
 		"filter/**/*.ts",
-		"playgrounds/**/*.ts",
 		"report/**/*.ts"
 	],
 	"exclude": [

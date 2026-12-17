@@ -2,9 +2,9 @@
 
 // The vocabulary of the report, in one place:
 //
-//   describeComp(comp) -> findings[]
+//   describeComp(comp) -> matches[]
 //
-// Every finding is the same SHAPE, whatever produced it, and every sentence comes
+// Every match is the same SHAPE, whatever produced it, and every sentence comes
 // from a CODE (the `codes` folder beside this one):
 //
 //   { id, code, params, kind, label, color,      what it says and how it looks
@@ -13,7 +13,7 @@
 //     message,                                    render(code, params)
 //     fix,                                        the repair, structured
 //     decision,                                   per-signal scores + why lines
-//     evidence, dropped, members }                the raw facts behind it
+//     evidence, dropped, members }                the raw observations behind it
 //
 // Components compare an app (local) component against a canonical one. The left
 // side is the app component, the right side the canonical it should reuse.
@@ -34,7 +34,7 @@ const place = (comp) => ({
 
 const conf = (value) => (Number.isFinite(value) ? value.toFixed(2) : "n/a");
 
-const finding = ({
+const matchRow = ({
 	id,
 	code,
 	params,
@@ -49,7 +49,7 @@ const finding = ({
 }) => {
 	const kind = kindOfCode(code) ?? KIND.Duplicate;
 	const meta = kindOf(kind);
-	// KIND names WHAT the finding is; SEVERITY (a separate axis) is the small
+	// KIND names WHAT the match is; SEVERITY (a separate axis) is the small
 	// badge beside it: a pair's kind is `duplicate`, its severity is the tier.
 	const severity = decision?.tier ?? severityOf(kind);
 	const badge = severityBadge(severity);
@@ -77,7 +77,7 @@ const finding = ({
 	};
 };
 
-const pairFinding = (match) => {
+const pairMatch = (match) => {
 	const decision = explain(match.decision);
 	// The KIND is the geometry: a pair is a `duplicate` whatever its tier. How loud
 	// it is comes from the thresholds, not from the kind.
@@ -86,7 +86,7 @@ const pairFinding = (match) => {
 	const right = place(match.canon);
 	const fix = asks.useCanonical(left, right);
 
-	return finding({
+	return matchRow({
 		id: `${code}:${left.path}#${left.name}=>${right.path}#${right.name}`,
 		code,
 		params: {
@@ -102,33 +102,31 @@ const pairFinding = (match) => {
 	});
 };
 
-const droppedFinding = (dropped) => {
-	const match = dropped.match ?? dropped;
-	const decision = explain(match.decision);
-	const left = place(match.app);
-	const right = place(match.canon);
+const droppedMatch = (dropped) => {
+	const left = place(dropped.app);
+	const right = place(dropped.canon);
 	const why = dropped.reason ?? "";
 
-	return finding({
+	return matchRow({
 		id: `dropped:${left.path}#${left.name}=>${right.path}#${right.name}`,
 		code: CODE.FilteredOut,
 		params: { left: `\`${left.name}\``, right: `\`${right.name}\``, reason: why },
 		left: { ...left, side: SIDE.App },
 		right: { ...right, side: SIDE.Canon },
 		fix: asks.none(),
-		decision,
+		decision: null,
 		evidence: { filter: dropped.filter, reason: why },
 		suffix: ` Filtered out by \`${dropped.filter ?? "filter"}\`: ${why}`,
 		dropped: { filter: dropped.filter, reason: why },
 	});
 };
 
-const missingFinding = (cluster) => {
+const missingMatch = (cluster) => {
 	const canon = place(cluster.canon);
 	const weakest = cluster.matches.reduce((min, m) => Math.min(min, m.decision.confidence), 1);
 	const members = cluster.matches.map((m) => ({ ...place(m.app), confidence: m.decision.confidence }));
 
-	return finding({
+	return matchRow({
 		id: `missing:${canon.path}#${cluster.name}`,
 		code: CODE.Missing,
 		params: { count: cluster.matches.length, right: `\`${canon.name}\``, confidence: conf(weakest) },
@@ -141,11 +139,11 @@ const missingFinding = (cluster) => {
 	});
 };
 
-const rawHtmlFinding = (row) => {
+const rawHtmlMatch = (row) => {
 	const right = { name: row.suggestion.component, path: row.suggestion.path, line: null, endLine: null };
 	const left = { name: `<${row.tag}>`, path: row.path, line: row.line, endLine: row.line };
 
-	return finding({
+	return matchRow({
 		id: `rawhtml:${row.path}:${row.line}:${row.tag}`,
 		code: CODE.RawHtml,
 		params: { tag: row.tag, right: `\`${right.name}\`` },
@@ -157,7 +155,7 @@ const rawHtmlFinding = (row) => {
 	});
 };
 
-const partFinding = (row) => {
+const partMatch = (row) => {
 	const primary = row.suggestions[0];
 	const right = {
 		name: primary.component,
@@ -168,7 +166,7 @@ const partFinding = (row) => {
 	const left = { name: `${row.owner} › <${row.tag}>`, path: row.path, line: row.line, endLine: row.endLine };
 	const decision = row.engine ? explain(row.engine) : null;
 
-	return finding({
+	return matchRow({
 		id: `part:${row.path}:${row.line}:${row.tag}`,
 		code: CODE.Part,
 		params: { left: `\`${left.name}\``, right: `\`${right.name}\``, confidence: conf(primary.confidence) },
@@ -180,16 +178,16 @@ const partFinding = (row) => {
 	});
 };
 
-// The one producer: every finding the overview / markdown / CLI consumes.
+// The one producer: every match the overview / markdown / CLI consumes.
 const describeComp = (comp) => {
-	const findings = [];
-	for (const match of comp.matches ?? []) findings.push(pairFinding(match));
-	for (const cluster of comp.missingClusters ?? []) findings.push(missingFinding(cluster));
-	for (const row of comp.rawHtml ?? []) findings.push(rawHtmlFinding(row));
-	for (const row of comp.parts ?? []) findings.push(partFinding(row));
-	for (const dropped of comp.dropped ?? []) findings.push(droppedFinding(dropped));
+	const matches = [];
+	for (const match of comp.matches ?? []) matches.push(pairMatch(match));
+	for (const cluster of comp.missingClusters ?? []) matches.push(missingMatch(cluster));
+	for (const row of comp.rawHtml ?? []) matches.push(rawHtmlMatch(row));
+	for (const row of comp.parts ?? []) matches.push(partMatch(row));
+	for (const dropped of comp.dropped ?? []) matches.push(droppedMatch(dropped));
 
-	return findings;
+	return matches;
 };
 
-export { describeComp, pairFinding, droppedFinding, missingFinding, rawHtmlFinding, partFinding };
+export { describeComp, pairMatch, droppedMatch, missingMatch, rawHtmlMatch, partMatch };

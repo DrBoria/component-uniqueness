@@ -7,9 +7,25 @@
 // (matcher, decision-maker) keeps its own numeric knobs; this file is only WORDS.
 
 // The tool's own name and the ESLint plugin namespace it is published under. Both
-// are words, not knobs: they are the prefix of every artifact and every rule id.
+// are words, not knobs: they are the prefix of every output and every rule id.
 const TOOL = "component-uniqueness";
 const PLUGIN = "md-code-components";
+// The one id ESLint knows the rule by: `<plugin>/<tool>`, as a config spells it.
+const RULE_ID = `${PLUGIN}/${TOOL}`;
+
+// ═══ 0. The normalizer's identity ═══════════════════════════════════════════
+// §1.3 field 2 and §5.4: `normalizer_id` and `normalizer_version` key a form in
+// the normalized data. The id is the product's normalizer slot; the version bumps
+// when the normalizer's OUTPUT changes shape, not when its internals change.
+const NORMALIZER_ID = 1;
+// Version 2 stores the three flattened features (structure, behavior, a11y) on the
+// form instead of the trees, so a form written by version 1 re-normalizes.
+// Version 3 stores the elements of `structure` WITHOUT their children: the matcher aligns the
+// flat list and reads `tag`, `text` and `css` only, and a node stored once per ancestor
+// made the form 2.4x the size of the trees. So a form written by version 2 re-normalizes.
+// Version 4: the stored form carries no `id`, `path` or `sourceFile` — the form says WHAT the
+// component is, never WHERE — so a form written by version 3 re-normalizes.
+const NORMALIZER_VERSION = 4;
 
 // ═══ 1. The five comparison signals ═════════════════════════════════════════
 // Components are compared by their DOM structure + CSS, their behaviour (events),
@@ -378,8 +394,8 @@ const A11Y_STATE_ATTRS = Object.freeze([
 	"aria-level",
 ]);
 
-// ═══ 3. Kinds of finding ════════════════════════════════════════════════════
-// A KIND names WHAT the finding is (geometry). The verdict pipeline produces
+// ═══ 3. Kinds of match ══════════════════════════════════════════════════════
+// A KIND names WHAT the match is (geometry). The verdict pipeline produces
 // exactly three:
 //   duplicate          — two whole components are the same component;
 //   duplicatedPart     — a fragment inside a body repeats a canonical component;
@@ -400,8 +416,8 @@ const KIND = Object.freeze({
 
 const KIND_LIST = Object.freeze([...new Set(Object.values(KIND))]);
 
-// ═══ 3b. Severity of each finding KIND ══════════════════════════════════════
-// A KIND says WHAT the finding is; the ESLint severity is the one the config
+// ═══ 3b. Severity of each match KIND ════════════════════════════════════════
+// A KIND says WHAT the match is; the ESLint severity is the one the config
 // gives the rule. These words are the report layer's display vocabulary only.
 const KIND_SEVERITY = Object.freeze({
 	[KIND.Duplicate]: TIER.Error,
@@ -415,7 +431,7 @@ const KIND_SEVERITY = Object.freeze({
 /** Every kind the verdict pipeline may produce. */
 const VERDICT_KINDS: readonly string[] = Object.freeze([KIND.Duplicate, KIND.DuplicatedPart, KIND.GroupOfDuplicates]);
 
-/** The ESLint severity ("error" / "warn" / "off") of a finding kind. */
+/** The ESLint severity ("error" / "warn" / "off") of a match kind. */
 const severityOf = (kind) => KIND_SEVERITY[kind] ?? TIER.Warn;
 
 // ═══ 3c. The words a pair carries when a shared usage was removed ═══════════
@@ -427,7 +443,7 @@ const EXCLUDED_USAGE = Object.freeze({
 	Page: "Compared without shared usage: ",
 	/** The tail a verdict sentence carries after its category scores. */
 	Sentence: " — compared without shared usage: ",
-	/** Why a pair with no own markup left produces no finding. */
+	/** Why a pair with no own markup left produces no match. */
 	Pruned: "nothing but the shared usage was left to compare",
 });
 
@@ -442,19 +458,9 @@ const CODE = Object.freeze({
 	Headline: "headline",
 });
 
-const WARN_PREFIX = `[${TOOL}] `;
-
-// ═══ 5. Sides of a comparison ═══════════════════════════════════════════════
-// Components compare an app (local) component against a canonical one.
 const SIDE = Object.freeze({
 	App: "app",
 	Canon: "canon",
-});
-
-// ═══ 6. Per-row annotation state (the diff gutter) ══════════════════════════
-const MARK = Object.freeze({
-	Same: "same",
-	Differs: "differs",
 });
 
 // ═══ 7. Actions a repair can carry ══════════════════════════════════════════
@@ -475,7 +481,7 @@ const TONE = Object.freeze({
 
 // ═══ 9. Display-only gate words (the report layer still prints them) ═════════
 // The verdict produces NO gates, vetoes or demotions any more: a pair is a
-// finding exactly when the engine's score reaches the configured threshold. The
+// match exactly when the engine's score reaches the configured threshold. The
 // words below are read only by `report/explain.ts`, which is owned by another
 // task; nothing in the pipeline sets them.
 const VETO = Object.freeze({
@@ -489,15 +495,10 @@ const GATE_LIMITS = Object.freeze({
 	RUN_DECAY: 0.5,
 });
 
-// ═══ 11. Identity and artifacts ═════════════════════════════════════════════
-// The rule's published name. Where its index lives and what its files are
-// called are OPTIONS (`config/defaults.ts`); `rule.ts`, `index/workflow.ts` and
-// `index/worker.ts` read the name.
-const RULE_ID = `${PLUGIN}/${TOOL}`;
-
-// The package's own build layout: the folder names the overview bundle is
-// written to and read from. These are THIS package's layout, not user config —
-// the asset's file name is the `bundleFile` option.
+// ═══ 11. The package's own build layout ═════════════════════════════════════
+// The folder names the overview bundle is written to and read from. These are
+// THIS package's layout, not user config — the asset's file name is the
+// `bundleFile` option.
 const BUNDLE_LAYOUT = Object.freeze({
 	dist: "dist",
 	report: "report",
@@ -507,82 +508,11 @@ const BUNDLE_LAYOUT = Object.freeze({
 });
 
 // The build script that emits the prebuilt bundle, named in the one sentence the
-// report prints when the asset is missing.
+// output prints when the asset is missing.
 const BUNDLE_BUILD_SCRIPT = "scripts/build-report-bundle.mjs";
 
-/** The shape of what the index stores. Bump it whenever a stored record gains or loses a field. */
-const RECORD_VERSION = 3;
-
-/** Which `:`-separated field of a stored fingerprint names the record version:
- *  the fingerprint is `<version>:<record>:<options hash>:<code hash>`, so an index
- *  can be asked whether its facts were written under the shape this build parses. */
-const RECORD_VERSION_FIELD = 1;
-
-/** The record version a stored fingerprint names, or null when it names none (an
- *  index written before the fingerprint carried one). Anything but the current
- *  `RECORD_VERSION` means every stored fact came from another record shape. */
-const recordVersionOf = (fingerprint: string | null): string | null => {
-	const field = fingerprint === null ? undefined : fingerprint.split(":")[RECORD_VERSION_FIELD];
-
-	return typeof field === "string" && field.length > 0 ? field : null;
-};
-
-// The `meta` key that stores the canon files resolved OUTSIDE the lint root: the
-// warm run re-parses them, because they never enter the manifest.
-const CANON_FILES_META = "canonFiles";
-
-// The width of every hash this tool writes (a per-row fingerprint and the tool
-// fingerprint alike). A storage decision of THIS tool, handed to
-// `@md-code/utils/hash` and `@md-code/utils/hash/node` as an argument.
-const HASH_CHARS = 16;
-
-// The suffixes the tool's OWN build output is hashed by (see `index/worker.ts`):
-// a statement about what `tsc` and the report bundler emit into `dist`, never
-// about the linted project's files.
-const DIST_EXTENSIONS: readonly string[] = Object.freeze([".js", ".json"]);
-
-// The entry script this package treats as "the CLI" (a rule may block its own
-// thread only there). Read by `index/workflow.ts` and `rule.ts`.
-const ESLINT_SCRIPT = "eslint.js";
-
-// The columns of the profile table, their alignment and the total row's label:
-// the words of THIS report, handed to the shared profiler at render time.
-const PROFILE_TABLE = Object.freeze({
-	headers: ["phase", "files", "MB read", "time", "heap peak", "rows"] as const,
-	align: ["left", "right", "right", "right", "right", "right"] as const,
-	totalLabel: "total",
-});
-
-// ═══ 11b. Index states ══════════════════════════════════════════════════════
-// What the build writes into `meta.state`, what `ensure` answers the rule, and
-// the word for "there is no row at all". Store keeps the string; every reader
-// and writer names it through this table.
-const INDEX_STATES = ["building", "ready", "failed"] as const;
-type IndexState = (typeof INDEX_STATES)[number];
-type EnsureState = IndexState;
-const STATE_COLD = "cold";
-const [STATE_BUILDING, STATE_READY, STATE_FAILED] = INDEX_STATES;
-const STATE = Object.freeze({
-	Building: STATE_BUILDING,
-	Ready: STATE_READY,
-	Failed: STATE_FAILED,
-	Cold: STATE_COLD,
-} as const);
-const isIndexState = (value: string): value is IndexState => INDEX_STATES.includes(value as IndexState);
-
-// ═══ 12. Supported option vocabularies ══════════════════════════════════════
-// The schema enumerates these and the resolvers validate against the same list,
-// so a value is accepted by a rule and parsed by a playground, or by neither.
+// ═══ 13. Supported option vocabularies ══════════════════════════════════════
 const SUPPORTED_FRAMEWORKS = Object.freeze(["react", "angular", "vue"]);
 const SUPPORTED_STYLE_SYSTEMS = Object.freeze(["tailwind", "scss", "styled-components"]);
 
-// ═══ 13. Storage limits ═════════════════════════════════════════════════════
-// SQLite's bound-parameter cap is real, so `IN (…)` lists are chunked; this is
-// the one chunk size every query in `index/store.ts` uses.
-const QUERY_LIMITS = Object.freeze({
-	PARAM_BATCH: 400,
-});
-
-export { SIGNAL, SIGNAL_ORDER, TIER, TIER_ORDER, CATEGORY, EVIDENCE_STATE, RULE, CATEGORY_RULES, VOCABULARY, CATEGORY_SIGNAL, STYLE_FAMILY, STYLE_FAMILY_ORDER, STYLE_PROPERTIES, STYLE_PREFIXES, GENERIC_NAME_WORDS, DOM_WRAPPER_TAGS, A11Y_IMPLICIT_ROLE, A11Y_INPUT_ROLE, A11Y_NAME_FROM_CONTENT, A11Y_STATE_ATTRS, KIND, KIND_LIST, VERDICT_KINDS, KIND_SEVERITY, severityOf, EXCLUDED_USAGE, CODE, WARN_PREFIX, SIDE, MARK, ACTION, TONE, VETO, GATE_LIMITS, TOOL, PLUGIN, RULE_ID, BUNDLE_LAYOUT, BUNDLE_BUILD_SCRIPT, RECORD_VERSION, RECORD_VERSION_FIELD, recordVersionOf, CANON_FILES_META, HASH_CHARS, DIST_EXTENSIONS, ESLINT_SCRIPT, PROFILE_TABLE, INDEX_STATES, STATE_COLD, STATE, isIndexState, SUPPORTED_FRAMEWORKS, SUPPORTED_STYLE_SYSTEMS, QUERY_LIMITS };
-
-export type { EnsureState, IndexState };
+export { SIGNAL, SIGNAL_ORDER, TIER, TIER_ORDER, CATEGORY, EVIDENCE_STATE, RULE, CATEGORY_RULES, VOCABULARY, CATEGORY_SIGNAL, STYLE_FAMILY, STYLE_FAMILY_ORDER, STYLE_PROPERTIES, STYLE_PREFIXES, GENERIC_NAME_WORDS, DOM_WRAPPER_TAGS, A11Y_IMPLICIT_ROLE, A11Y_INPUT_ROLE, A11Y_NAME_FROM_CONTENT, A11Y_STATE_ATTRS, KIND, KIND_LIST, VERDICT_KINDS, KIND_SEVERITY, severityOf, EXCLUDED_USAGE, CODE, SIDE, ACTION, TONE, VETO, GATE_LIMITS, TOOL, PLUGIN, RULE_ID, NORMALIZER_ID, NORMALIZER_VERSION, BUNDLE_LAYOUT, BUNDLE_BUILD_SCRIPT, SUPPORTED_FRAMEWORKS, SUPPORTED_STYLE_SYSTEMS };

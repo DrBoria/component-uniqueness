@@ -1,7 +1,7 @@
 "use strict";
 
 // Every sentence the report prints about a verdict lives here, as a template
-// with `{placeholders}`. A producer states the FACTS (names, paths, numbers);
+// with `{placeholders}`. A producer states the VALUES (names, paths, numbers);
 // the wording is chosen here, once, so the terminal report and the HTML page
 // cannot drift apart.
 

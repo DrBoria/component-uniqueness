@@ -26,7 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Evidence mass: a finding carries the weight it matched on, and the report's column-merge law
+- Evidence mass: a match carries the weight it matched on, and the report's column-merge law
   groups rows by that evidence instead of by kind name.
 - Report filters and pagination; the summary and the tables stay in sync with the active filter.
 - Index record values are stamped with the stat of the content they were computed from
