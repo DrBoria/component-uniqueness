@@ -1,6 +1,6 @@
 {
   "name": "@md-code/component-uniqueness",
-  "version": "0.3.7",
+  "version": "0.3.8",
   "private": false,
   "description": "ESLint rule that finds application components duplicating canonical components from the shared folders, by comparing structure, CSS, behavior, accessibility and framework profile.",
   "license": "Apache-2.0",
