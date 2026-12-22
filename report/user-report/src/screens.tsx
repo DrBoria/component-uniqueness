@@ -12,13 +12,15 @@ import {
 	VerdictPanel,
 	buildHref,
 	pairDecisionOf,
-	type ReportData,
 } from "@md-code/sections/report";
-import { EXCLUDED_USAGE } from "@md-code/component-uniqueness/constants";
+import type { ReportData } from "@md-code/sections/report";
 import React from "react";
 
 import { CLI_NOTE, engine, snapshotDeps } from "./engines";
 import { MODES, NOUN, comparedNote, memberWord, statsOf, statusOf } from "./vocabulary";
+
+/** The page line printed when a pair was compared without shared declarations. */
+const EXCLUDED_USAGE_PAGE = "Compared without shared usage: ";
 
 export interface ReportScreenProps {
 	/** The tab the address bar names (already validated by the router). */
@@ -59,6 +61,11 @@ export const ReportScreen = ({ tab, params, data }: ReportScreenProps) => {
 			);
 		case "pair": {
 			const excluded = excludedOf(data, params.id);
+			const selectedFinding = data.findings.find((finding) => finding.id === params.id);
+			const selectedPair = data.pairs.find(
+				(pair) => pair.findingId === (selectedFinding?.pairId ?? params.id),
+			);
+			const pairTitle = typeof selectedPair?.title === "string" ? selectedPair.title : undefined;
 
 			return (
 				<Stack as="div">
@@ -68,6 +75,7 @@ export const ReportScreen = ({ tab, params, data }: ReportScreenProps) => {
 						modes={MODES}
 						statusOf={statusOf}
 						hrefOf={(id) => buildHref("pair", { id })}
+						note={pairTitle}
 						engine={engine}
 						snapshotDeps={snapshotDeps}
 						cliNote={CLI_NOTE}
@@ -78,14 +86,14 @@ export const ReportScreen = ({ tab, params, data }: ReportScreenProps) => {
 					<VerdictPanel config={data.config} decision={pairDecisionOf(data, params.id)} />
 					{excluded.length > 0 && (
 						<Meta>
-							{EXCLUDED_USAGE.Page}
+							{EXCLUDED_USAGE_PAGE}
 							{excluded.join(", ")}
 						</Meta>
 					)}
 				</Stack>
 			);
 		}
-		case "matches":
+		case "findings":
 			return (
 				<FindingsTable
 					data={data}

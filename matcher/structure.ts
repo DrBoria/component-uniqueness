@@ -1,247 +1,228 @@
 "use strict";
 
-// ── STRUCTURE: the two rendered element lists, aligned in document order ────
+// packages/component-uniqueness/matcher/structure.ts — the STRUCTURE category
+// (§5 "Example 4": the `article`-card vs the div-card; §5.0: closeness is a
+// `match` with evidence < 1 — there is no third state).
 //
-// The alignment is the order-preserving one the tool always used, with the two
-// hidden cuts removed: no minimum similarity (an element whose best counterpart
-// is weak is a weak PAIR, not an invisible one) and no coverage floor. Every
-// element of the larger side ends up paired with its best counterpart, or
-// unpaired — and an unpaired element is a mismatch, never a silent omission.
+// The element PAIRS the alignment produces (`alignElements`) are ONE pairing
+// every matcher reads: structure itself and the styles category — element to
+// element, then property to property inside a pair (§5.1). There is no second
+// aligner.
 //
-// The alignment produces no score of its own. It decides WHICH elements are
-// compared; the three structure rules then state, one observation per item, what
-// the engine reads.
+// What is compared: the rendered element lists (the tags each element wears),
+// aligned in document order (§5 step 2 — order-preserving; an element the other
+// side cannot accept ends up unpaired and answers as a mismatch). Two rules
+// state what the alignment produces:
+//
+//   dom_tag         exact tag: same tag → match (1.0); a tag only one side has →
+//                   mismatch (0.0)
+//   <left>~<right>  CLOSE TAGS: a pair the closeness table names (the tags of
+//                   the document's example — `article`/`header`/`footer` ↔ `div`
+//                   0.7, `figure` ↔ `div` 0.6, `p` ↔ `div` 0.3, `h2` ↔ `div`
+//                   0.2) → match with the table's value
+//   dom_tree_align  the ratio of paired elements (exact or close) to the larger
+//                   list: the tree agreement of the pair
+//
+// A tagged element consumed by a pairing is GONE — it answers no second time.
+// The node lists come from the tap's projection: `nodes` with the tag each
+// element wears (a styled wrapper collapses to the tag it names, §2.6 markup row).
 
-import type { Observation } from "@md-code/utils/evidence/scoring";
+import type { Observation, Place } from "@md-code/utils/evidence/scoring";
+import { observed, placeOf } from "@md-code/utils/evidence/scoring";
+import { tagCloseness } from "@md-code/utils/normalize/markup";
+import type { CuTagElement } from "@md-code/component-uniqueness/normalize/tap";
 
-import * as path from "node:path";
+const CATEGORY = "structure";
+const RULE_DOM_TAG = "dom_tag";
+const RULE_DOM_TREE_ALIGN = "dom_tree_align";
 
-import { CATEGORY, EVIDENCE_STATE, GENERIC_NAME_WORDS, RULE } from "@md-code/component-uniqueness/constants";
-import { GENERIC_TAG_PARTIAL } from "@md-code/component-uniqueness/config/defaults";
-import { GENERIC_CONTAINER_TAGS, tagAffinity } from "@md-code/component-uniqueness/normalizer/dom";
-import { pascalWords } from "@md-code/component-uniqueness/normalizer/words";
-import type { ComponentRecord, DomNode } from "@md-code/component-uniqueness/normalizer/candidate";
-import type { CorpusComponent } from "@md-code/component-uniqueness/filter";
+/** The node lists of the two forms: tags, in document order. */
+const nodeTagsOf = (forms: readonly { readonly tags: readonly string[] }[]): readonly string[] =>
+	forms.flatMap((form) => form.tags);
 
-/** One element of the left list and the element of the right list it corresponds to. */
-interface ElementPair {
-	readonly left: DomNode;
-	readonly right: DomNode;
-	readonly index: number;
-}
+/** The tag elements of the two forms: one per counted tag, in document order,
+ * each with the span of the tag name it was written as (§5.0: the place of the
+ * observation). */
+const tagElementsOf = (forms: readonly { readonly tagElements: readonly CuTagElement[] }[]): readonly CuTagElement[] =>
+	forms.flatMap((form) => form.tagElements);
 
-interface Alignment {
-	readonly pairs: readonly ElementPair[];
-	readonly leftOnly: readonly number[];
-	readonly rightOnly: readonly number[];
-}
-
-const textOf = (node: DomNode): string => String(node.text ?? "").trim().toLowerCase();
-const tagOf = (node: DomNode): string => String(node.tag ?? "").toLowerCase();
-
-/** True when the tags are the same element (a known synonym pair counts as the same). */
-const sameTag = (left: DomNode, right: DomNode): boolean => tagAffinity(tagOf(left), tagOf(right)) === 1;
-
-/** True when both tags are generic containers of DIFFERENT names. */
-const genericPair = (left: DomNode, right: DomNode): boolean => {
-	const a = tagOf(left);
-	const b = tagOf(right);
-
-	return a !== b && GENERIC_CONTAINER_TAGS.has(a) && GENERIC_CONTAINER_TAGS.has(b);
-};
+/** The place of one element, for the `observed` 6th argument. */
+const elementPlace = (element: CuTagElement | undefined): Place | undefined => placeOf(element?.origin);
 
 /**
- * How much an element is worth pairing with another: 0 means "no counterpart".
- * Used ONLY to choose the alignment; the states are stated by the rules below.
+ * The order-preserving alignment of two tag lists (§5 step 2): the DP maximises
+ * the count of same-tag pairs; an element pairs with its best counterpart only
+ * when the counterpart has the same tag (no similarity floor), and the leftovers
+ * of the larger side are unpaired (a mismatch, not an omission).
  */
-const pairWeight = (left: DomNode, right: DomNode): number => {
-	const affinity = tagAffinity(tagOf(left), tagOf(right));
-	if (affinity === 0) return 0;
-	const a = textOf(left);
-	const b = textOf(right);
-	if (a && b) return affinity * (a === b ? 1 : 0.4);
-
-	return affinity;
-};
-
-/**
- * The order-preserving alignment of two element lists: the DP maximises the sum
- * of `pairWeight`, and a pair is taken only when it has a counterpart at all
- * (weight > 0) — there is no similarity floor above that.
- */
-const alignElements = (left: readonly DomNode[], right: readonly DomNode[]): Alignment => {
+const alignTags = (
+	left: readonly string[],
+	right: readonly string[],
+): { pairs: number; leftOnly: number; rightOnly: number } => {
 	const n = left.length;
 	const m = right.length;
 	const dp: number[][] = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
 	for (let i = n - 1; i >= 0; i -= 1) {
 		for (let j = m - 1; j >= 0; j -= 1) {
-			const weight = pairWeight(left[i], right[j]);
-			const take = weight > 0 ? weight + dp[i + 1][j + 1] : -1;
-			dp[i][j] = Math.max(dp[i + 1][j], dp[i][j + 1], take);
+			const take = left[i] === right[j] ? 1 + dp[i + 1][j + 1]! : -1;
+			dp[i][j] = Math.max(dp[i + 1][j]!, dp[i][j + 1]!, take);
 		}
 	}
-	const pairs: ElementPair[] = [];
-	const leftOnly: number[] = [];
-	const rightOnly: number[] = [];
+	let pairs = 0;
 	let i = 0;
 	let j = 0;
 	while (i < n && j < m) {
-		const weight = pairWeight(left[i], right[j]);
-		if (weight > 0 && Math.abs(dp[i][j] - (weight + dp[i + 1][j + 1])) < 1e-9) {
-			pairs.push({ left: left[i], right: right[j], index: pairs.length });
+		if (left[i] === right[j]) {
+			pairs += 1;
 			i += 1;
 			j += 1;
-		} else if (dp[i + 1][j] >= dp[i][j + 1]) {
-			leftOnly.push(i);
+		} else if (dp[i + 1][j]! >= dp[i][j + 1]!) {
 			i += 1;
 		} else {
-			rightOnly.push(j);
 			j += 1;
 		}
 	}
-	for (; i < n; i += 1) leftOnly.push(i);
-	for (; j < m; j += 1) rightOnly.push(j);
-
-	return { pairs, leftOnly, rightOnly };
+	// After the walk: unpaired elements are `left.length - pairs` on the left and
+	// symmetrically on the right, but the DP walk already counted the larger side.
+	return { pairs, leftOnly: Math.max(0, left.length - j), rightOnly: Math.max(0, right.length - j) };
 };
 
-/** The alignment of two rendered trees: what the structure and styles rules share. */
-const alignmentOf = (candidate: ComponentRecord, canon: ComponentRecord): Alignment =>
-	alignElements(candidate.structure ?? [], canon.structure ?? []);
+/** One aligned pair of elements: the left index and its right counterpart. */
+interface ElementPair {
+	readonly left: number;
+	readonly right: number;
+}
 
-const observation = (rule: string, state: string, key: string, x?: number): Observation => {
-	const value = x === undefined ? (state === EVIDENCE_STATE.Match ? 1 : 0) : x;
-
-	return { category: CATEGORY.Structure, rule, state: state as Observation["state"], correlationKey: key, x: value };
-};
-
-/** The tag states of the structure category, one per paired or unpaired element. */
-const matchStructure = (
-	candidate: ComponentRecord,
-	canon: ComponentRecord,
-	genericTagPartial: number = GENERIC_TAG_PARTIAL,
-): Observation[] => {
-	const left = candidate.structure ?? [];
-	const right = canon.structure ?? [];
-	const out: Observation[] = [];
-	const alignment = alignElements(left, right);
-
-	for (const pair of alignment.pairs) {
-		const key = `element:${pair.index}`;
-		const same = sameTag(pair.left, pair.right);
-		if (same) out.push(observation(RULE.ElementTag, EVIDENCE_STATE.Match, key));
-		else if (genericPair(pair.left, pair.right)) out.push(observation(RULE.ElementTag, EVIDENCE_STATE.Partial, key, genericTagPartial));
-		else out.push(observation(RULE.ElementTag, EVIDENCE_STATE.Mismatch, key));
-
-		const a = textOf(pair.left);
-		const b = textOf(pair.right);
-		if (a || b) {
-			out.push(
-				observation(RULE.ElementText, a === b ? EVIDENCE_STATE.Match : EVIDENCE_STATE.Mismatch, key),
-			);
+/**
+ * The element alignment ONE source of truth: equal tags pair first in document
+ * order, then an unpaired element pairs with the first unpaired counterpart the
+ * closeness table names, then the leftovers pair one-by-one. The pairs are the
+ * elements the categories compare pair to pair — structure states each pair as
+ * `dom_tag` / `<left>~<right>`, styles compares the declarations inside a pair.
+ * `left-only`, `right-only` and `unpaired` report the larger side's leftovers.
+ */
+const alignElements = (
+	left: readonly string[],
+	right: readonly string[],
+): { pairs: ElementPair[]; leftOnly: number; rightOnly: number } => {
+	const leftUsed = left.map(() => false);
+	const rightUsed = right.map(() => false);
+	const pairs: ElementPair[] = [];
+	// Equal tags pair first, in document order.
+	for (let i = 0; i < left.length; i += 1) {
+		const tag = left[i] ?? "";
+		for (let j = 0; j < right.length; j += 1) {
+			if (rightUsed[j] === true || right[j] !== tag) continue;
+			leftUsed[i] = true;
+			rightUsed[j] = true;
+			pairs.push({ left: i, right: j });
+			break;
 		}
 	}
-	for (const index of alignment.leftOnly) out.push(observation(RULE.ElementTag, EVIDENCE_STATE.Mismatch, `left:${index}`));
-	for (const index of alignment.rightOnly) out.push(observation(RULE.ElementTag, EVIDENCE_STATE.Mismatch, `right:${index}`));
+	// Then an unpaired element pairs with the first unpaired counterpart whose tag
+	// the closeness table names. An element used once is gone.
+	for (let i = 0; i < left.length; i += 1) {
+		if (leftUsed[i] === true) continue;
+		const leftTag = left[i] ?? "";
+		for (let j = 0; j < right.length; j += 1) {
+			if (rightUsed[j] === true) continue;
+			const rightTag = right[j] ?? "";
+			if (tagCloseness(leftTag, rightTag) === null) continue;
+			leftUsed[i] = true;
+			rightUsed[j] = true;
+			pairs.push({ left: i, right: j });
+			break;
+		}
+	}
+	// The leftovers pair one-by-one in document order, even though the table names
+	// no closeness: the alignment still pairs them (structure answers a mismatch).
+	const remainingLeft = left.map((_, index) => index).filter((index) => leftUsed[index] !== true);
+	const remainingRight = right.map((_, index) => index).filter((index) => rightUsed[index] !== true);
+	const remainingPairs = Math.min(remainingLeft.length, remainingRight.length);
+	for (let k = 0; k < remainingPairs; k += 1) {
+		const leftIndex = remainingLeft[k] ?? 0;
+		const rightIndex = remainingRight[k] ?? 0;
+		leftUsed[leftIndex] = true;
+		rightUsed[rightIndex] = true;
+		pairs.push({ left: leftIndex, right: rightIndex });
+	}
+	return {
+		pairs,
+		leftOnly: remainingLeft.length - remainingPairs,
+		rightOnly: remainingRight.length - remainingPairs,
+	};
+};
 
+/** The structure comparison of a pair: tag pairs, lone tags and the tree alignment.
+ * Every observation carries the places (§5.0) of the elements it judges. */
+const matchStructure = (
+	leftForms: readonly { readonly tags: readonly string[]; readonly tagElements: readonly CuTagElement[] }[],
+	rightForms: readonly { readonly tags: readonly string[]; readonly tagElements: readonly CuTagElement[] }[],
+): readonly Observation[] => {
+	const left = nodeTagsOf(leftForms);
+	const right = nodeTagsOf(rightForms);
+	const leftElements = tagElementsOf(leftForms);
+	const rightElements = tagElementsOf(rightForms);
+	const out: Observation[] = [];
+
+	const alignment = alignElements(left, right);
+	// The element tags the closeness table names are re-read here: the alignment
+	// states them in document order, structure answers each pair with its own rule
+	// name (`dom_tag` for equal tags, `<left>~<right>` for a close pair, mismatch
+	// for a leftover pair the table names no closeness for).
+	const leftTagOf = (index: number): string => left[index] ?? "";
+	const rightTagOf = (index: number): string => right[index] ?? "";
+	const closePair = (leftIndex: number, rightIndex: number): string | null => {
+		const value = tagCloseness(leftTagOf(leftIndex), rightTagOf(rightIndex));
+		return value === null ? null : `${leftTagOf(leftIndex)}~${rightTagOf(rightIndex)}`;
+	};
+
+	let paired = 0;
+	let firstPair: ElementPair | undefined;
+	for (const pair of alignment.pairs) {
+		paired += 1;
+		if (firstPair === undefined) firstPair = pair;
+		const leftElement = leftElements[pair.left];
+		const rightElement = rightElements[pair.right];
+		const leftTag = leftTagOf(pair.left);
+		if (leftTag === rightTagOf(pair.right)) {
+			out.push(observed(CATEGORY, RULE_DOM_TAG, "match", 1, leftTag, { a: elementPlace(leftElement), b: elementPlace(rightElement) }));
+			continue;
+		}
+		const rule = closePair(pair.left, pair.right);
+		if (rule !== null) {
+			out.push(observed(CATEGORY, rule, "match", tagCloseness(leftTag, rightTagOf(pair.right)) ?? 0, `${leftTag}~${rightTagOf(pair.right)}`, { a: elementPlace(leftElement), b: elementPlace(rightElement) }));
+			continue;
+		}
+		// A pair for which the table names no closeness is one mismatch, not two.
+		out.push(observed(CATEGORY, RULE_DOM_TAG, "mismatch", 0, `${leftTag}~${rightTagOf(pair.right)}`, { a: elementPlace(leftElement) }));
+	}
+	// Whatever the larger side still holds has no counterpart: one mismatch each,
+	// placed on the element that stands alone.
+	const usedLeft = new Set<number>(alignment.pairs.map((pair) => pair.left));
+	const usedRight = new Set<number>(alignment.pairs.map((pair) => pair.right));
+	for (let i = 0; i < left.length; i += 1) {
+		if (usedLeft.has(i)) continue;
+		out.push(observed(CATEGORY, RULE_DOM_TAG, "mismatch", 0, leftTagOf(i), { a: elementPlace(leftElements[i]) }));
+	}
+	for (let j = 0; j < right.length; j += 1) {
+		if (usedRight.has(j)) continue;
+		out.push(observed(CATEGORY, RULE_DOM_TAG, "mismatch", 0, rightTagOf(j), { b: elementPlace(rightElements[j]) }));
+	}
+
+	// dom_tree_align: match with x = paired / larger; mismatch when nothing paired.
 	const larger = Math.max(left.length, right.length);
 	if (larger > 0) {
-		const x = Math.min(left.length, right.length) / larger;
-		out.push(observation(RULE.ElementCount, EVIDENCE_STATE.Partial, "count", x));
+		if (paired === 0) {
+			const side = left.length >= right.length ? leftElements : rightElements;
+			out.push(observed(CATEGORY, RULE_DOM_TREE_ALIGN, "mismatch", 0, "align", { a: elementPlace(side[0]) }));
+		} else {
+			const pair = firstPair;
+			out.push(observed(CATEGORY, RULE_DOM_TREE_ALIGN, "match", paired / larger, "align", pair === undefined ? undefined : { a: elementPlace(leftElements[pair.left]), b: elementPlace(rightElements[pair.right]) }));
+		}
 	}
 
 	return out;
 };
 
-// ── NAME: the declaration name and the file basename ────────────────────────
-//
-// Three observations, no short-circuit: how close the SPELLING is (a graded partial),
-// which meaningful TOKENS the names share (generic words such as `button` or
-// `card` carry no evidence, so they are removed first), and whether one side's
-// file basename spells the other side's declaration name.
-
-const GENERIC: ReadonlySet<string> = new Set(GENERIC_NAME_WORDS);
-
-/** The name as one lower-cased string, its words joined: `PrimaryButton` → `primarybutton`. */
-const spellingOf = (name: string): string =>
-	pascalWords(name)
-		.map((word) => word.toLowerCase())
-		.join("");
-
-const levenshtein = (a: string, b: string): number => {
-	const rows: number[] = Array.from({ length: b.length + 1 }, (_, index) => index);
-	for (let i = 1; i <= a.length; i += 1) {
-		let previous = rows[0];
-		rows[0] = i;
-		for (let j = 1; j <= b.length; j += 1) {
-			const current = rows[j];
-			rows[j] = Math.min(rows[j] + 1, rows[j - 1] + 1, previous + (a[i - 1] === b[j - 1] ? 0 : 1));
-			previous = current;
-		}
-	}
-
-	return rows[b.length];
-};
-
-/** The meaningful words of a name: lower-cased, singularised, generic words removed. */
-const tokensOf = (name: string): Set<string> =>
-	new Set(
-		pascalWords(name)
-			.map((word) => {
-				const lowered = word.toLowerCase();
-
-				return lowered.length > 3 && lowered.endsWith("s") && !lowered.endsWith("ss") ? lowered.slice(0, -1) : lowered;
-			})
-			.filter((word) => word.length > 0 && !GENERIC.has(word)),
-	);
-
-const kebabToPascal = (value: string): string =>
-	value
-		.split(/[-_ ]+/)
-		.filter(Boolean)
-		.map((word) => word[0].toUpperCase() + word.slice(1))
-		.join("");
-
-const fileBasename = (file: string): string => kebabToPascal(path.basename(file, path.extname(file)));
-
-const scored = (rule: string, matched: boolean, key: string): Observation => ({
-	category: CATEGORY.Name,
-	rule,
-	state: matched ? EVIDENCE_STATE.Match : EVIDENCE_STATE.Mismatch,
-	x: matched ? 1 : 0,
-	correlationKey: key,
-});
-
-const spellingObservation = (candidate: ComponentRecord, canon: ComponentRecord): Observation[] => {
-	const a = spellingOf(candidate.name);
-	const b = spellingOf(canon.name);
-	if (!a || !b) return [];
-	const longest = Math.max(a.length, b.length);
-	const x = longest === 0 ? 1 : 1 - levenshtein(a, b) / longest;
-	if (x >= 1) return [scored(RULE.Spelling, true, "name")];
-
-	return [{ category: CATEGORY.Name, rule: RULE.Spelling, state: EVIDENCE_STATE.Partial, x, correlationKey: "name" }];
-};
-
-const tokenObservations = (candidate: ComponentRecord, canon: ComponentRecord): Observation[] => {
-	const a = tokensOf(candidate.name);
-	const b = tokensOf(canon.name);
-
-	return [...new Set([...a, ...b])].map((word) => scored(RULE.Token, a.has(word) && b.has(word), `name:${word}`));
-};
-
-const basenameObservation = (candidate: CorpusComponent, canon: CorpusComponent): Observation[] => {
-	const matched = fileBasename(candidate.path) === canon.name || fileBasename(canon.path) === candidate.name;
-
-	return [scored(RULE.FileBasename, matched, "file")];
-};
-
-/** Spelling, tokens and the file basename of one pair. */
-const matchName = (candidate: CorpusComponent, canon: CorpusComponent): Observation[] => [
-	...spellingObservation(candidate, canon),
-	...tokenObservations(candidate, canon),
-	...basenameObservation(candidate, canon),
-];
-
-export { alignElements, alignmentOf, matchName, matchStructure };
-export type { Alignment, ElementPair };
+export { alignElements, alignTags, matchStructure };

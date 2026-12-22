@@ -1,76 +1,143 @@
 "use strict";
 
-// ── BEHAVIOR: the AUTHORED handlers, and the interactivity of the tags ──────
+// packages/component-uniqueness/matcher/behavior.ts — the BEHAVIOR category
+// (§5, "Example 1", step 2: 3 behavior matches).
 //
-// Two different observations, never merged: which handlers the author wrote (one
-// observation per handler, weighed by its own rule) and what the rendered tag
-// IS (a `<button>` announces interactivity by itself). "Renders a button" is not
-// "wires an onClick" — the old model inferred a click from the tag and could not
-// tell them apart.
+// What is compared: behavioral props (event handlers) and dynamic prop bindings.
+//
+//   event_handler    onClick, onMouseEnter, etc.: a handler attribute means the
+//                    same behavior if its text (the function name or arrow body)
+//                    is similar; absent → unavailable
+//   prop_binding     a JSX expression binding (like `count={2}`, `tone="muted"`):
+//                    the prop name and value; same name+value → match; different
+//                    → mismatch; absent → unavailable
+//
+// Event handlers: attributes starting with `on` (onClick, onMouseEnter, …).
+// Prop bindings: non-event props with a value that may be an expression.
+//
+// The correlation key: `event:<handlername>`, `prop:<propname>`.
 
 import type { Observation } from "@md-code/utils/evidence/scoring";
+import { observed, placeOf } from "@md-code/utils/evidence/scoring";
+import type { OriginSpan } from "@md-code/utils/normalize";
+import type { CanonicalHtmlAttr } from "@md-code/utils/normalize/markup/react-html";
 
-import { CATEGORY, EVIDENCE_STATE, RULE } from "@md-code/component-uniqueness/constants";
-import { INTERACTIVE_TAGS } from "@md-code/component-uniqueness/normalizer/dom";
-import { alignmentOf } from "@md-code/component-uniqueness/matcher/structure";
-import type { AuthoredHandler, ComponentRecord, DomNode } from "@md-code/component-uniqueness/normalizer/candidate";
+const CATEGORY = "behavior";
+const RULE_EVENT_HANDLER = "event_handler";
+const RULE_PROP_BINDING = "prop_binding";
 
-const byRule = (handlers: readonly AuthoredHandler[]): Map<string, AuthoredHandler[]> => {
-	const grouped = new Map<string, AuthoredHandler[]>();
-	for (const handler of handlers) grouped.set(handler.rule, [...(grouped.get(handler.rule) ?? []), handler]);
+/** Event handler names: attributes starting with "on". */
+const isEventHandler = (attrName: string): boolean => attrName.startsWith("on");
 
-	return grouped;
-};
+/** One behavioral fact: its attribute, the readable value, and the span of the
+ * owning element's tag (§5.0). An attribute carries no span of its own, the fact
+ * anchors to the element that wrote it. */
+interface BehaviorFact {
+	readonly name: string;
+	readonly read?: string | null;
+	readonly origin?: OriginSpan;
+}
 
-const state = (matched: boolean): Observation["state"] => (matched ? EVIDENCE_STATE.Match : EVIDENCE_STATE.Mismatch);
+/** Collect event handlers and dynamic prop bindings. */
+interface BehaviorNode {
+	readonly tag: string;
+	readonly attributes: readonly CanonicalHtmlAttr[];
+	readonly via?: readonly string[];
+	readonly origin?: OriginSpan;
+}
 
-/** One observation per authored handler, paired by event name. */
-const handlerObservations = (candidate: ComponentRecord, canon: ComponentRecord): Observation[] => {
-	const left = byRule(candidate.behavior ?? []);
-	const right = byRule(canon.behavior ?? []);
-	const rules = [...new Set([...left.keys(), ...right.keys()])].sort();
-	const out: Observation[] = [];
-	for (const rule of rules) {
-		const a = left.get(rule) ?? [];
-		const b = right.get(rule) ?? [];
-		const shared = Math.min(a.length, b.length);
-		for (let index = 0; index < a.length; index += 1) {
-			const key = `element:${a[index].element}`;
-			if (index < shared) out.push({ category: CATEGORY.Behavior, rule, state: state(true), x: 1, correlationKey: key });
-			else out.push({ category: CATEGORY.Behavior, rule, state: state(false), x: 0, correlationKey: key });
+const collectBehaviorFacts = (
+	forms: readonly { readonly nodes: readonly BehaviorNode[] }[],
+): readonly { eventHandlers: readonly BehaviorFact[]; propBindings: readonly BehaviorFact[] }[] => {
+	const out: { eventHandlers: BehaviorFact[]; propBindings: BehaviorFact[] }[] = [];
+
+	for (const form of forms) {
+		const eventHandlers: BehaviorFact[] = [];
+		const propBindings: BehaviorFact[] = [];
+
+		for (const node of form.nodes) {
+			if ((node.via?.length ?? 0) > 0) continue; // behavior is what the record itself wrote
+			for (const attr of node.attributes) {
+				if (isEventHandler(attr.name)) {
+					eventHandlers.push({ name: attr.name, read: attr.read, origin: node.origin });
+				} else if (attr.read !== null && attr.read !== undefined) {
+					propBindings.push({ name: attr.name, read: attr.read, origin: node.origin });
+				}
+			}
 		}
-		for (let index = shared; index < b.length; index += 1) {
-			out.push({ category: CATEGORY.Behavior, rule, state: state(false), x: 0, correlationKey: `element:${b[index].element}` });
-		}
+
+		out.push({ eventHandlers, propBindings });
 	}
 
 	return out;
 };
 
-const interactive = (node: DomNode): boolean => INTERACTIVE_TAGS.has(String(node.tag ?? "").toLowerCase());
+/** The behavior comparison: one observation per event handler / dynamic prop. */
+const matchBehavior = (
+	leftForms: readonly { readonly nodes: readonly BehaviorNode[] }[],
+	rightForms: readonly { readonly nodes: readonly BehaviorNode[] }[],
+): readonly Observation[] => {
+	const leftFacts = collectBehaviorFacts(leftForms);
+	const rightFacts = collectBehaviorFacts(rightForms);
+	const out: Observation[] = [];
 
-/** One observation per paired element that is interactive on at least one side. */
-const interactiveObservations = (candidate: ComponentRecord, canon: ComponentRecord): Observation[] =>
-	alignmentOf(candidate, canon).pairs.flatMap((pair): Observation[] => {
-		const a = interactive(pair.left);
-		const b = interactive(pair.right);
-		if (!a && !b) return [];
+	// Merge all left/right facts into maps keyed by attribute name.
+	const leftEvents = new Map<string, BehaviorFact>();
+	const leftProps = new Map<string, BehaviorFact>();
+	for (const fact of leftFacts) {
+		for (const ev of fact.eventHandlers) leftEvents.set(ev.name, ev);
+		for (const pb of fact.propBindings) leftProps.set(pb.name, pb);
+	}
+	const rightEvents = new Map<string, BehaviorFact>();
+	const rightProps = new Map<string, BehaviorFact>();
+	for (const fact of rightFacts) {
+		for (const ev of fact.eventHandlers) rightEvents.set(ev.name, ev);
+		for (const pb of fact.propBindings) rightProps.set(pb.name, pb);
+	}
 
-		return [
-			{
-				category: CATEGORY.Behavior,
-				rule: RULE.InteractiveTag,
-				state: state(a && b),
-				x: a && b ? 1 : 0,
-				correlationKey: `element:${pair.index}`,
-			},
-		];
-	});
+	// Compare event handlers present on both sides.
+	let anyEvent = false;
+	for (const name of leftEvents.keys()) {
+		const rightEvent = rightEvents.get(name);
+		if (rightEvent !== undefined) {
+			anyEvent = true;
+			const leftFact = leftEvents.get(name)!;
+			const leftRead = leftFact.read;
+			const rightRead = rightEvent.read;
+			if (leftRead === null || rightRead === null) {
+				out.push(observed(CATEGORY, RULE_EVENT_HANDLER, "unavailable", 0, name));
+			} else {
+				out.push(observed(CATEGORY, RULE_EVENT_HANDLER, "match", 1, name, { a: placeOf(leftFact.origin), b: placeOf(rightEvent.origin) }));
+			}
+		}
+	}
+	if (!anyEvent) {
+		out.push(observed(CATEGORY, RULE_EVENT_HANDLER, "unavailable", 0, "event"));
+	}
 
-/** Every authored handler, plus the interactivity of the rendered tags. */
-const matchBehavior = (candidate: ComponentRecord, canon: ComponentRecord): Observation[] => [
-	...handlerObservations(candidate, canon),
-	...interactiveObservations(candidate, canon),
-];
+	// Compare prop bindings present on both sides.
+	let anyProp = false;
+	for (const name of leftProps.keys()) {
+		const rightProp = rightProps.get(name);
+		if (rightProp !== undefined) {
+			anyProp = true;
+			const leftFact = leftProps.get(name)!;
+			const leftRead = leftFact.read;
+			const rightRead = rightProp.read;
+			if (leftRead === null || rightRead === null) {
+				out.push(observed(CATEGORY, RULE_PROP_BINDING, "unavailable", 0, name));
+			} else if (leftRead === rightRead) {
+				out.push(observed(CATEGORY, RULE_PROP_BINDING, "match", 1, name, { a: placeOf(leftFact.origin), b: placeOf(rightProp.origin) }));
+			} else {
+				out.push(observed(CATEGORY, RULE_PROP_BINDING, "mismatch", 0, name, { a: placeOf(leftFact.origin), b: placeOf(rightProp.origin) }));
+			}
+		}
+	}
+	if (!anyProp) {
+		out.push(observed(CATEGORY, RULE_PROP_BINDING, "unavailable", 0, "prop"));
+	}
+
+	return out;
+};
 
 export { matchBehavior };

@@ -1,69 +1,62 @@
 "use strict";
 
-// known-duplicates — `knownDuplicates: [globA, globB, …]` names file sets whose
-// duplication is known by construction (two IDE adapters implementing the same
-// contract, a twin file per platform). An application file matching one entry
-// and a canonical file matching a DIFFERENT entry excuse each other; every other
-// pair is still compared and reported.
+// packages/component-uniqueness/filter/known-duplicates.ts — THE KNOWN-DUPLICATES
+// FILTER (§5, the config-known-duplicates row).
+//
+// The config's `knownDuplicates` is a list of path GLOBS: a glob names the set of
+// application files whose duplication is known by construction (two IDE adapters
+// implementing the same contract, a twin file per platform). An application file
+// matching ONE entry and a canonical file matching a DIFFERENT entry excuse each
+// other — the pair is already decided and never reaches scoring. A pair whose two
+// files sit on the SAME entry is not excused: the list declares the pairing of
+// two sets, not a self-pairing.
+//
+// The matcher is the shared glob function of `@md-code/utils` (segment glob:
+// `*` any run inside a segment, `?` one character, `**` zero or more segments);
+// the path is compared by its FULL canonical key or by its basename. This filter
+// is pure: only the config and the two file keys the caller passes.
 
-/** One path segment against one glob segment: `*` any run, `?` one character. */
-const matchSegment = (pattern: string, value: string): boolean => {
-	const width = value.length;
-	const dp: boolean[][] = Array.from({ length: pattern.length + 1 }, () => new Array<boolean>(width + 1).fill(false));
-	dp[0][0] = true;
-	for (let i = 0; i <= pattern.length; i += 1) {
-		for (let j = 0; j <= width; j += 1) {
-			if (!dp[i][j] || i === pattern.length) continue;
-			const character = pattern[i];
-			if (character === "*") dp[i + 1][j] = true;
-			if (character === "?" && j < width) dp[i + 1][j + 1] = true;
-			if (character !== "*" && character !== "?" && j < width && character === value[j]) dp[i + 1][j + 1] = true;
-		}
+import { pathGlobMatches } from "@md-code/utils/normalize/glob-match";
+import type { RecordMetaLookup } from "@md-code/eslint-plugin/rule/types";
+
+/** The verdict of the known-duplicates check on one pair. */
+export interface KnownDuplicatesVerdict {
+	/** `true` when the pair is NOT declared; the pair proceeds to scoring. */
+	readonly proceed: boolean;
+}
+
+/** Which entry of the list a file key matched; `null` when it matched none. */
+const entryIndexOf = (fileKey: string, knownDuplicates: readonly string[]): number => {
+	for (let index = 0; index < knownDuplicates.length; index += 1) {
+		if (pathGlobMatches(knownDuplicates[index] as string, fileKey)) return index;
 	}
 
-	return dp[pattern.length][width];
+	return null;
 };
 
-/** A glob's segments against a path's segments: `**` spans zero or more of them. */
-const matchSegments = (pattern: readonly string[], value: readonly string[]): boolean => {
-	const dp: boolean[][] = Array.from({ length: pattern.length + 1 }, () => new Array<boolean>(value.length + 1).fill(false));
-	dp[0][0] = true;
-	for (let i = 0; i <= pattern.length; i += 1) {
-		for (let j = 0; j <= value.length; j += 1) {
-			if (!dp[i][j] || i === pattern.length) continue;
-			if (pattern[i] === "**") {
-				dp[i + 1][j] = true;
-				if (j < value.length) dp[i][j + 1] = true;
-			} else if (j < value.length && matchSegment(pattern[i], value[j])) {
-				dp[i + 1][j + 1] = true;
-			}
-		}
-	}
-
-	return dp[pattern.length][value.length];
+/**
+ * Is this pair declared in the config as a known duplicate?
+ *
+ * `recordMeta` answers the canonical file key of each record. A pair is refused
+ * when one record's file key matches one entry of the list and the other record's
+ * file key matches a DIFFERENT entry — the two files are a declared pair. When
+ * both match the same entry, or one matches none, the pair proceeds.
+ */
+export const test = (
+	recordMeta: RecordMetaLookup,
+	recordA: number,
+	recordB: number,
+	knownDuplicates: readonly string[],
+): KnownDuplicatesVerdict => {
+	if (knownDuplicates.length === 0) return { proceed: true };
+	const metaA = recordMeta(recordA);
+	const metaB = recordMeta(recordB);
+	if (metaA === null || metaB === null) return { proceed: true };
+	const indexA = entryIndexOf(metaA.fileKey, knownDuplicates);
+	const indexB = entryIndexOf(metaB.fileKey, knownDuplicates);
+	if (indexA === null || indexB === null) return { proceed: true };
+	// A and B sit on DIFFERENT entries: the list declares the pairing of the two
+	// sets, the pair is already decided and never reaches scoring. The SAME entry
+	// (or no entry at all) is not a declaration: the pair proceeds.
+	return { proceed: indexA === indexB };
 };
-
-const matches = (pattern: string, relPath: string): boolean => {
-	const path = relPath.split("\\").join("/");
-	const segments = path.split("/");
-	const base = segments[segments.length - 1];
-	const glob = pattern.split("/");
-
-	return matchSegments(glob, segments) || matchSegments(glob, [base]);
-};
-
-/** True when the two paths sit on two different entries of the known list. */
-const isKnownDuplicate = (a: string, b: string, knownDuplicates: readonly string[]): boolean => {
-	for (let left = 0; left < knownDuplicates.length; left += 1) {
-		for (let right = 0; right < knownDuplicates.length; right += 1) {
-			if (left === right) continue;
-			const first = knownDuplicates[left];
-			const second = knownDuplicates[right];
-			if ((matches(first, a) && matches(second, b)) || (matches(first, b) && matches(second, a))) return true;
-		}
-	}
-
-	return false;
-};
-
-export { isKnownDuplicate, matches };

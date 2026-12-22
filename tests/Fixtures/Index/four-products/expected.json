@@ -1,0 +1,33 @@
+{
+	"findings": [
+		{
+			"path": "FileContextA.ts",
+			"line": 1,
+			"code": "duplicate",
+			"rule": "md-code-entities/entities-uniqueness",
+			"severity": 2
+		},
+		{
+			"path": "PromoBox.tsx",
+			"line": 29,
+			"code": "duplicate",
+			"rule": "md-code-components/component-uniqueness",
+			"severity": 2
+		},
+		{
+			"path": "calcScoreA.ts",
+			"line": 1,
+			"code": "duplicate",
+			"rule": "md-code-utils/utils-uniqueness",
+			"severity": 2
+		},
+		{
+			"path": "PromoPanel.tsx",
+			"line": 1,
+			"code": "violation",
+			"rule": "md-code-arch/follow-architecture",
+			"severity": 2
+		}
+	],
+	"rerun": true
+}

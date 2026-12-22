@@ -1,5 +1,6 @@
 import { Chip } from "@md-code/components/chip";
-import { Meta, ReportShell, Tone, buildHref, type ReportData } from "@md-code/sections/report";
+import { Meta, ReportShell, Tone, buildHref } from "@md-code/sections/report";
+import type { ReportData } from "@md-code/sections/report";
 import { dateTime } from "@md-code/utils/date";
 import React from "react";
 
@@ -52,8 +53,8 @@ export const ReportPage = ({ tab, params, data }: ReportPageProps) => {
 						{meta.tool}@{meta.version}
 					</Chip>
 					<Meta>
-						{meta.filesScanned} file(s) scanned · {meta.appCount} app components · {meta.canonCount}{" "}
-						canonical components · generated {dateTime(meta.generatedAt)}
+						{meta.filesScanned} file(s) scanned · {meta.entityCount ?? 0} components · generated{" "}
+						{dateTime(meta.generatedAt)}
 					</Meta>
 				</>
 			}

@@ -2,3 +2,5 @@ node_modules/
 *.tgz
 reports/
 dist/
+!tests/Fixtures/**/dist/
+!tests/Fixtures/**/node_modules/

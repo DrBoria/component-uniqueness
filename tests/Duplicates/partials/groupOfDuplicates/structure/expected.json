@@ -1,0 +1,15 @@
+{
+	"findings": [
+		{
+			"path": "b.tsx",
+			"line": 45,
+			"code": "groupOfDuplicates",
+			"severity": "error",
+			"members": [
+				{ "name": "SparklineStrip", "path": "c.tsx", "line": 41 },
+				{ "name": "Sparkline", "path": "canon/a.tsx", "line": 49 },
+				{ "name": "TrendSparkline", "path": "d.tsx", "line": 37 }
+			]
+		}
+	]
+}

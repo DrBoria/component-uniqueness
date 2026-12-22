@@ -1,47 +1,42 @@
 "use strict";
 
-// Reading the two sides of a diff. A span is the real lines of the file at the
-// numbers the parser reported, so the viewer shows the code AS THE FILE HAS IT.
-//
-// The lines come from the normalized data alone: `useComponentSpans` hands the
-// page every span the normalizer already kept, and a place without one is drawn
-// as missing. Nothing here opens a file — a warm run has no text of its own and
-// goes back to no source.
+// Reading the two sides of a diff: the lines come from the source on disk at
+// the line numbers the records reported, so the viewer shows the code AS THE
+// FILE HAS IT. The paths are relative to the run's root directory.
 
 import * as path from "node:path";
 
-/** One span as the page draws it: the real lines at their numbers. */
-type Span = { startLine: number; endLine: number; lines: { no: number; text: string }[]; missing: boolean };
+import { readSource } from "@md-code/utils/fs";
 
-let injected: Map<string, Span> | null = null;
+/** The line range one place occupies: the report anchors and slices from it. */
+export interface SpanLines {
+	readonly startLine: number;
+	readonly endLine: number;
+	readonly lines: readonly string[];
+}
 
-/** Hand the page the spans the normalizer read: `absolute path:line` → its lines. */
-const useComponentSpans = (
-	components: readonly { readonly path: string; readonly line: number; readonly span: { readonly startLine: number; readonly endLine: number; readonly lines: readonly string[] } }[],
-	root: string,
-): void => {
-	const map = new Map<string, Span>();
-	for (const component of components) {
-		const absPath = path.resolve(root, component.path);
-		const lines = component.span.lines.map((text, index) => ({ no: component.span.startLine + index, text }));
-		map.set(`${absPath}:${component.line}`, {
-			startLine: component.span.startLine,
-			endLine: component.span.endLine,
-			lines,
-			missing: false,
-		});
-	}
-	injected = map;
+/** Where `sourceFile` lives under `root`. */
+const resolveUnder = (root: string, sourceFile: string): string | null => {
+	if (!sourceFile) return null;
+	const abs = path.isAbsolute(sourceFile) ? sourceFile : path.resolve(root, sourceFile);
+	const relative = path.relative(root, abs);
+
+	return relative === "" || (relative !== ".." && !relative.startsWith("../")) ? abs : null;
 };
 
-const spanOf = (absPath, startLine, endLine) => {
-	const known = injected?.get(`${absPath}:${startLine ?? 1}`);
-	if (known !== undefined) return known;
+/** The lines one place occupies, read from disk — `null` when the file is gone
+ * or the range does not fit it. */
+const spanLinesOf = (root: string, sourceFile: string, line: number, endLine: number): SpanLines | null => {
+	const abs = resolveUnder(root, sourceFile);
+	if (abs === null) return null;
+	const source = readSource(abs);
+	if (source === null) return null;
+	const all = source.text.split(/\r?\n/);
+	if (all.length === 0) return null;
+	const startLine = Math.max(1, Math.min(all.length, line || 1));
+	const lastLine = Math.max(startLine, Math.min(all.length, endLine || startLine));
 
-	const from = Math.max(1, Number(startLine ?? 1));
-	const to = Math.max(from, Number(endLine ?? from));
-
-	return { startLine: from, endLine: to, lines: [], missing: true };
+	return { startLine, endLine: lastLine, lines: all.slice(startLine - 1, lastLine) };
 };
 
-export { spanOf, useComponentSpans };
+export { resolveUnder, spanLinesOf };

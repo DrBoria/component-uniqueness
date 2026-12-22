@@ -1,5 +1,0 @@
-{
-	"findings": [
-		{ "path": "b.tsx", "line": 15, "code": "partDuplicate" }
-	]
-}

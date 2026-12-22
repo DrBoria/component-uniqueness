@@ -17,7 +17,7 @@ export interface ReportTab {
 export const ROUTES: readonly ReportTab[] = [
 	{ key: "summary", label: "Summary" },
 	{ key: "folders", label: "By folder" },
-	{ key: "matches", label: "Matches" },
+	{ key: "findings", label: "Findings" },
 	{ key: "pair", label: "Pair", nav: false },
 ];
 

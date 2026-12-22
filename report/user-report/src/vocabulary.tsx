@@ -8,7 +8,6 @@
 // page does not read it.
 
 import { Stat } from "@md-code/components/stat";
-import { KIND } from "@md-code/component-uniqueness/constants";
 import { SIGNALS } from "@md-code/component-uniqueness/report/vocabulary/labels";
 import type { PairMode, ReportData, ReportMeta } from "@md-code/sections/report";
 import React from "react";
@@ -28,14 +27,13 @@ const STATUS_OF: Readonly<Record<string, string>> = {
 	behavior: "amber",
 	a11y: "teal",
 	framework: "violet",
-	name: "gold",
 	// The page's three kinds: a copy, several copies of one shape, a fragment.
-	[KIND.Duplicate]: "danger",
-	[KIND.GroupOfDuplicates]: "violet",
-	[KIND.DuplicatedPart]: "teal",
-	// Severities.
+	duplicate: "danger",
+	groupOfDuplicates: "violet",
+	duplicatedPart: "teal",
+	// Severities: the one a finding carries, and "no severity" for a kind that
+	// is not a finding.
 	error: "danger",
-	warn: "warn",
 	off: "grey",
 	accent: "accent",
 };
@@ -49,18 +47,18 @@ export const MODES: readonly PairMode[] = SIGNALS.map((signal) => ({
 	label: signal.label,
 	what: signal.what,
 	status: statusOf(signal.key),
+	middle: signal.middle,
 }));
 
 /** The one counter across the top of the summary: the matches the run produced. */
 export const statsOf = (data: ReportData): React.ReactNode => (
-	<Stat data-testid="counter-matches" data-value={data.stats.findings} label="Matches" value={data.stats.findings} />
+        <Stat data-testid="counter-matches" data-value={data.stats.findings} label="Matches" value={data.stats.findings} />
 );
 
-/** What was compared, and against what: the paragraph under the kind tiles. */
+/** What was compared: the paragraph under the kind tiles. */
 export const comparedNote = (meta: ReportMeta): React.ReactNode => (
-	<>
-		Compared {meta.appCount ?? 0} app {NOUNS} against {meta.canonCount ?? 0} canonical {NOUNS} across{" "}
-		{meta.filesScanned ?? 0} file(s).
+        <>
+                Compared {meta.entityCount ?? 0} {NOUNS} against each other across {meta.filesScanned ?? 0} file(s).
 	</>
 );
 

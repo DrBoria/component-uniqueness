@@ -1,0 +1,13 @@
+# The sheet's own architecture law: one rule — Tailwind utilities are not used
+# in the design system. The sheet's policy; the product default is unchanged.
+rules:
+  - id: no-tailwind
+    infer:
+      - framework:
+          tailwind:
+            classes:
+              any:
+                known: { equals: true }
+        report:
+          code: rewrite
+          description: "`{what}` uses a Tailwind utility: Tailwind is not used in this repository — styles come from styled blocks."

@@ -1,0 +1,14 @@
+{
+	"findings": [
+		{
+			"path": "b.tsx",
+			"line": 40,
+			"code": "groupOfDuplicates",
+			"severity": "error",
+			"members": [
+				{ "name": "Loading", "path": "canon/a.tsx", "line": 68 },
+				{ "name": "StatusLabel", "path": "d.tsx", "line": 39 }
+			]
+		}
+	]
+}
