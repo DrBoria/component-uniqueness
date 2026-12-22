@@ -117,6 +117,12 @@ export interface CuConfig extends CuPolicy {
 	readonly ignoredMembers: readonly string[];
 	/** Path globs (§5 known duplicates): a pair of files on two DIFFERENT globs is a declared pair and the known-duplicates filter refuses it. */
 	readonly knownDuplicates: readonly string[];
+	/**
+	 * Canonical reference folder(s), root-relative POSIX keys (§2.4 orientation):
+	 * the canonical code a duplicate is measured against. Empty means CU compares
+	 * every selected pair without a canonical reference.
+	 */
+	readonly componentsFolder: readonly string[];
 	readonly policyVersion: number;
 	readonly scoringVersion: number;
 	/** Past how many component bodies the markup resolver stops unfolding (TreeLimits). */
@@ -147,6 +153,7 @@ export const CU_DEFAULT_CONFIG: Omit<CuConfig, keyof CuPolicy> = {
 	filters: [],
 	ignoredMembers: [],
 	knownDuplicates: [],
+	componentsFolder: [],
 	policyVersion: 1,
 	scoringVersion: SCORING_VERSION,
 	unfoldDepth: 12,
@@ -177,8 +184,12 @@ export interface CuOptions {
 	readonly treeNodes?: number;
 	readonly literalDepth?: number;
 	readonly literalCount?: number;
-	/** Output path of the atomic HTML report (default `<cacheDir>/report.html`). */
-	readonly reportHtmlPath?: string;
+	/** Canonical reference folder(s); resolved against the lint root. */
+	readonly componentsFolder?: readonly string[];
+	/** Explicit tsconfig(s) for this consumer: a path, a list of paths, or `null` (the nearest `tsconfig.json` upward is used). */
+	readonly tsconfig?: string | readonly string[] | null;
+	/** Output path of the atomic HTML report (default `<cacheDir>/report.html`); `false` disables the HTML report. */
+	readonly reportHtmlPath?: string | false;
 }
 
 /** One match the matchers produce (§2.3): a matcher returns a match of a pair. */
@@ -247,7 +258,13 @@ export const CU_META: Rule.RuleMetaData = {
 				treeNodes: { type: "number" },
 				literalDepth: { type: "number" },
 				literalCount: { type: "number" },
-				reportHtmlPath: { type: "string" },
+				componentsFolder: { type: "array", items: { type: "string" } },
+				tsconfig: {
+					anyOf: [{ type: "string" }, { type: "null" }, { type: "array", items: { type: "string" } }],
+				},
+				reportHtmlPath: {
+					anyOf: [{ type: "string" }, { type: "boolean", enum: [false] }],
+				},
 			},
 			additionalProperties: false,
 		},

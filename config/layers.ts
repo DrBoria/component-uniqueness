@@ -45,6 +45,8 @@ export interface CuLayerPayload extends CuPolicy {
 	readonly ignoredMembers: readonly string[];
 	/** The config's known-duplicates globs — part of the L3 payload (§5). */
 	readonly knownDuplicates: readonly string[];
+	/** The config's canonical reference folders — part of the L3 payload (§2.4 orientation). */
+	readonly componentsFolder: readonly string[];
 	readonly policyVersion: number;
 }
 
@@ -78,6 +80,7 @@ export const cuLayerHashes = (payload: CuLayerPayload): NamespaceLayerHashes => 
 		ignoredMembers: payload.ignoredMembers,
 		knownDuplicates: payload.knownDuplicates,
 		containmentThreshold: payload.containmentThreshold,
+		componentsFolder: payload.componentsFolder,
 	}),
 	l4Policy: hashConfigLayer(CU_NAMESPACE, "l4-policy", {
 		policyVersion: payload.policyVersion,

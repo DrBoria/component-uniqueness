@@ -12,6 +12,7 @@
 import type { SagaOutput, SagaRulePlugin, SagaStreamContext } from "@md-code/eslint-plugin/rule/types";
 import { matchPairsInBatches } from "@md-code/eslint-plugin/rule/pair-matching";
 import type { PairMatchStageResult } from "@md-code/eslint-plugin/rule/pair-matching";
+import { folderLayerOf, folderScanRoots, normalizeFolders } from "@md-code/eslint-plugin/paths";
 import { pairsFromIndex } from "@md-code/utils/csr/pair-selection";
 import type { SelectedPair } from "@md-code/utils/csr/pair-selection";
 import { encodeMatchBlob } from "@md-code/utils/match/blob";
@@ -43,7 +44,7 @@ const CU_HTML_VIEW_MODULE = "@md-code/component-uniqueness/report/page";
 
 registerReportPageRenderer(CU_HTML_VIEW_MODULE, (_viewModule, payload) => renderReportHtml(payload));
 
-const cuConfigOf = (options: readonly CuOptions[]): CuConfig => {
+const cuConfigOf = (options: readonly CuOptions[], rootDir: string): CuConfig => {
 	const raw = cuOptionsOf(options);
 	const threshold = raw.threshold ?? CU_DEFAULT_POLICY.threshold;
 	return {
@@ -60,6 +61,7 @@ const cuConfigOf = (options: readonly CuOptions[]): CuConfig => {
 		filters: raw.filters ?? CU_DEFAULT_CONFIG.filters,
 		ignoredMembers: raw.ignoredMembers ?? CU_DEFAULT_CONFIG.ignoredMembers,
 		knownDuplicates: raw.knownDuplicates ?? CU_DEFAULT_CONFIG.knownDuplicates,
+		componentsFolder: normalizeFolders(rootDir, raw.componentsFolder ?? CU_DEFAULT_CONFIG.componentsFolder),
 		policyVersion: raw.policyVersion ?? CU_DEFAULT_CONFIG.policyVersion,
 		minPartSize: raw.minPartSize ?? CU_DEFAULT_POLICY.minPartSize,
 		containmentThreshold: raw.containmentThreshold ?? CU_DEFAULT_POLICY.containmentThreshold,
@@ -82,6 +84,7 @@ const cuPayloadOf = (config: CuConfig) => ({
 	filters: config.filters,
 	ignoredMembers: config.ignoredMembers,
 	knownDuplicates: config.knownDuplicates,
+	componentsFolder: config.componentsFolder,
 	policyVersion: config.policyVersion,
 	weights: config.weights,
 	ruleWeights: config.ruleWeights,
@@ -99,10 +102,11 @@ export const cuPlugin: SagaRulePlugin<CuOptions, CuConfig> = {
 	namespace: CU_NAMESPACE,
 	meta: CU_META,
 	htmlViewModule: CU_HTML_VIEW_MODULE,
-	compileConfig: (options, _settings, _rootDir) => {
-		const config = cuConfigOf(options);
+	compileConfig: (options, _settings, rootDir) => {
+		const config = cuConfigOf(options, rootDir);
 		return {
 			config,
+			tsconfig: cuOptionsOf(options).tsconfig ?? null,
 			layers: cuLayerHashes(cuPayloadOf(config)),
 			normalizeLayer: cuNormalizeLayerPayload(cuPayloadOf(config)),
 			normalizerTap: {
@@ -117,6 +121,9 @@ export const cuPlugin: SagaRulePlugin<CuOptions, CuConfig> = {
 				extract: (file, checker, config, resolutions) => cuNormalizerTap.extract(file, checker, config, resolutions),
 			},
 			reindexFromStream1: (_recordId: number, form: unknown, runConfig: CuConfig) => cuPostingsOfForm(form, runConfig),
+			// Canonical folder options that escape the lint root join the scan scope
+			// as absolute scan roots; inside-root folders add nothing.
+			scanRoots: folderScanRoots(rootDir, config.componentsFolder ?? []),
 		};
 	},
 	runSaga: (stream: SagaStreamContext<CuConfig>): SagaOutput => {
@@ -295,6 +302,39 @@ const collectCutMatches = (
 };
 
 /**
+ * The canonical-folder orientation of one selected pair (§2.4): the oriented
+ * pair carries `a` = app (the side that may duplicate) and `b` = canon (the
+ * canonical reference the duplicate is measured against).
+ *
+ * With no canonical folder declared (`componentsFolder` empty) the pair stays
+ * unchanged — CU compares every selected pair. With folders declared:
+ * - a record outside every folder (layer -1) is the app, the record inside is
+ *   the canon;
+ * - two records on different canonical layers: the higher layer index (the
+ *   inner folder) is the app, the lower one the canon.
+ *
+ * `null` drops the pair: one record has no metadata, or both records sit
+ * outside every folder / on the very same canonical layer — a record is never
+ * a duplicate of another record on its own layer.
+ */
+const orientedPairOf = (
+	stream: SagaStreamContext<CuConfig>,
+	pair: SelectedPair,
+): SelectedPair | null => {
+	const folder = stream.config.componentsFolder;
+	if (folder.length === 0) return pair;
+	const metaA = stream.recordMeta(pair.a);
+	const metaB = stream.recordMeta(pair.b);
+	if (metaA === null || metaB === null) return null;
+	const layerA = folderLayerOf(metaA.fileKey, folder);
+	const layerB = folderLayerOf(metaB.fileKey, folder);
+	if (layerA === layerB) return null;
+	if (layerA === -1) return { a: pair.a, b: pair.b };
+	if (layerB === -1) return { a: pair.b, b: pair.a };
+	return layerA > layerB ? { a: pair.a, b: pair.b } : { a: pair.b, b: pair.a };
+};
+
+/**
  * The filter stage of the CU product: selected pairs over the posting index, then
  * the three CU filters, in the order the filters are declared.
  *
@@ -326,18 +366,22 @@ const runCuFilterStage = (stream: SagaStreamContext<CuConfig>): SelectedPair[] =
 	});
 	const surviving: SelectedPair[] = [];
 	for (const pair of pairs) {
+		// canonical-folder orientation (§2.4): app (a) and canon (b) fixed before
+		// the filters; a pair with no canonical position is dropped here.
+		const oriented = orientedPairOf(stream, pair);
+		if (oriented === null) continue;
 		// owner-part: one record nested inside the other → part and whole, not a duplicate (§6 item 11).
-		if (!ownerPartFilter.test(stream.recordMeta, pair.a, pair.b).proceed) continue;
+		if (!ownerPartFilter.test(stream.recordMeta, oriented.a, oriented.b).proceed) continue;
 		// usages: the two records are one component used twice → the pair is refused.
-		if (!usagesFilter.test(stream.recordMeta, pair.a, pair.b, stream.edges).proceed) {
+		if (!usagesFilter.test(stream.recordMeta, oriented.a, oriented.b, stream.edges).proceed) {
 			continue;
 		}
 		// known-duplicates: a config-declared pair (two different globs) is already
 		// decided → refused.
-		if (!knownDuplicatesFilter.test(stream.recordMeta, pair.a, pair.b, stream.config.knownDuplicates).proceed) {
+		if (!knownDuplicatesFilter.test(stream.recordMeta, oriented.a, oriented.b, stream.config.knownDuplicates).proceed) {
 			continue;
 		}
-		surviving.push(pair);
+		surviving.push(oriented);
 	}
 	return surviving;
 };

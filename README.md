@@ -1,26 +1,14 @@
 # @md-code/component-uniqueness
 
-An ESLint rule that finds application components duplicating a canonical component from your
-shared folders — by structure, styles, behavior, accessibility and framework profile, not by
-name.
+An ESLint rule that finds application components duplicating the canonical ones from your
+shared folders — by structure, styles, behavior, accessibility and framework profile, not
+by name. A component pair is compared on five categories and reported as a similarity
+verdict against a threshold.
 
-```mermaid
-flowchart LR
-    A["canonical folders"] --> I[("index: file · imports · normalized data")]
-    B["app code"] --> I
-    I --> N["normalize<br/>one file at a time"]
-    N --> F["filter<br/>usages · same import · known pairs"]
-    F --> M["match<br/>structure · styles · behavior · a11y · framework · name"]
-    M --> D["decision"]
-    D --> R["matches"]
-```
-
-Normalization depends on the file alone; matching depends on the settings. Structure is
-compared as rendered HTML with the CSS your classes resolve to, so two differently written
-components with the same markup and styles match. Each category is scored independently, the
-weighted scores are summed with the confidence of the evidence into one score in `[0, 1]`, and
-a pair is a match when that score reaches `decision.threshold`. The severity of every message
-is the severity the consumer configures for the rule — the rule has no severity of its own.
+The package exports the tool description `cuPlugin` (namespace `cu`); the shared shell
+`@md-code/eslint-plugin` turns it into a standard ESLint v9 rule. One plugin, one
+namespace, one core. The only interface is the ESLint rule: no CLI, no flags, no config
+file of its own.
 
 ## Install
 
@@ -28,219 +16,108 @@ is the severity the consumer configures for the rule — the rule has no severit
 pnpm add -D @md-code/component-uniqueness
 ```
 
-`eslint >=8.40.0` is a peer dependency; `@md-code/utils` (the shared file, chunk, memory,
-sqlite and scoring helpers) is installed with the package; `@md-code/sections` is an optional
-peer, needed only for the HTML page (`overviewPath`). Node `>=22.13.0`.
+| Dependency | Where | Why |
+| --- | --- | --- |
+| `eslint` `>=9.30.0` | peer | the rule is an ESLint v9 rule with flat-config semantics |
+| `@md-code/eslint-plugin` | `dependencies` | the shared shell: session, index, storage, report, `createSagaRule`, `createEslintPlugin` |
+| `@md-code/utils` | `dependencies` | shared normalization, hashing, scoring and CSR helpers |
+| `@md-code/sections` | **optional** peer | styles helpers for the HTML page |
 
-## Use it
+Node `>=22.13.0` (the index lives in SQLite through `node:sqlite`).
 
-The tool's only interface is the rule: one object option, no CLI, no flags, no files read
-from beside the config. The output is the standard ESLint output — nothing else is written
-to `stdout` or `stderr`.
+## Use
 
 ```js
-// eslint.config.js
-const components = require("@md-code/component-uniqueness").plugin;
+// eslint.config.cjs
+const { createEslintPlugin } = require("@md-code/eslint-plugin");
+const { createSagaRule } = require("@md-code/eslint-plugin/rule/create-saga-rule");
+const { cuPlugin } = require("@md-code/component-uniqueness");
+
+const plugin = createEslintPlugin(
+	{ name: "md-code-components", version: "0.3.7" },
+	{ "component-uniqueness": createSagaRule(cuPlugin) },
+);
 
 module.exports = [
 	{
-		files: ["src/**/*.{ts,tsx}"],
-		plugins: { "md-code-components": components },
-		rules: {
-			"md-code-components/component-uniqueness": [
-				"error",
-				{
-					componentsFolder: ["src/ui/atoms", "src/ui/molecules"],
-					overviewPath: "reports/component-overview.html",
-				},
-			],
-		},
+		files: ["**/*.{ts,tsx}"],
+		plugins: { "md-code-components": plugin },
+		rules: { "md-code-components/component-uniqueness": "error" },
 	},
 ];
 ```
 
-The rule id is `md-code-components/component-uniqueness`. `plugin` is the whole ESLint
-plugin; `rule` is the same object without the plugin wrapper, and
-`@md-code/component-uniqueness/rule` exports it on its own. The lint root is the directory
-ESLint runs in.
+`cuPlugin` is the tool description (a `SagaRulePlugin`), not an ESLint plugin object;
+there is no `require("@md-code/component-uniqueness").plugin` — wire it through
+`createEslintPlugin` as above. The rule id is `md-code-components/component-uniqueness`.
+The rule emits messages of the form `` `app` repeats `canon` — score …``; the severity is
+the one you configure for the rule.
 
-`componentsFolder` is ordered: a component inside one folder may only duplicate a component
-in a **higher** layer, so `molecules` is compared with `atoms` and not the other way round.
-A component that renders the canonical one is a usage, not a duplicate, and is dropped.
+## File scope
 
-### Files outside the lint root
+The set of files the rule indexes and compares is decided **only by ESLint's own flat
+config**: the `files` globs (brace globs and nested config objects included), the global
+`ignores`, and `basePath`. The shared shell resolves the selection with ESLint's own
+`ConfigArray` (`@eslint/config-array`) semantics — not a re-implementation. There is **no
+rule-level `ignores` option**. When the flat config carries no `files` patterns at all,
+the extension of the file ESLint is visiting is the only filter.
 
-A folder may leave the project (`componentsFolder: ["../../packages/components/atoms"]`).
-The rule names its files to the index like any other file: the controller stats each one,
-normalizes it once and keeps its normalized data warm, exactly as it does for a linted file.
-Every path — in the index, in the page and in a message — is spelled relative to the lint
-root (`../../packages/components/atoms/Loading/index.tsx`); no absolute machine path is ever
-printed. A canonical folder that names no file is a configuration error, not a clean run:
-every linted file gets the `notice` message naming the folder.
+## HTML report
 
-Two components of the canonical folders are compared with each other too: a canonical
-component that repeats another one is a match, whoever owns the folders.
+The HTML report is **opt-in** through `reportHtmlPath` (a rule option;
+`context.settings.reportHtmlPath` is the plugin-level fallback). Omitted, `false`, `null`
+or an empty string → **no HTML file is written at all**. A non-empty string turns the
+report on: it is written atomically to that path, relative to the lint root.
 
-### What it reports
+## Canonical folders and layers
 
-| Message id          | Text                                                                                                                                 |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `duplicate`         | `` `X` repeats `Y` — score 0.41 (structure 0.81, styles 0.57, behavior 0.00, accessibility 0.00, framework 0.04, name 0.00) ``        |
-| `duplicatedPart`    | `` `X` repeats a block of `Y` — score 0.4x (…) `` — a block of a component repeats a canonical body                                      |
-| `groupOfDuplicates` | `Group of duplicates:` followed by one block per pair of files — the format is below                                                    |
-| `indexBuilding`     | `index is being built — N of M` (or `index is being built` while the scope is still unknown)                                            |
-| `indexFailed`       | `index build failed — <reason>; this file is not checked until it is built`                                                             |
-
-A pair is reported once, on the first line of the application component. When both sides
-only use a declaration they share — a child component, an import — it was removed from both
-before the comparison, and the sentence says so:
-`… — compared without shared usage: EmbedderInfo, OpenAICompatibleEmbedder`. When nothing
-but that shared usage was left to compare, the pair is not a match at all.
-
-A score is printed as a plain number with two decimals and the six category scores that
-produced it — never a percentage.
-
-### A group is one message
-
-Three or more owners of one duplicate (`groupMinMembers`) are one match: one multi-line
-message, filed once. A pair folded into a group prints nothing of its own.
-
-```text
-    1:1  error  Group of duplicates:
-    ../../packages/components/atoms/Loading/index.tsx ↔ ../../packages/components/molecules/Badge/index.tsx
-      Name — Loader index.tsx:20 ↔ index.tsx:40
-    ../../packages/components/atoms/Loading/index.tsx ↔ ../../packages/components/molecules/Button/index.tsx
-    md-code-components/component-uniqueness
-```
-
-One block per pair of files (`fileA ↔ fileB`); under it, one line per category that has
-correspondences, made of the ones the page draws as lines between the two sides:
-`name file:line ↔ file:line`. The first file of a block is the anchor of the group — the
-canonical component the others duplicate — the same one the page keeps on the left.
-
-ESLint attaches a message only to a file it visits, so where the message is filed follows
-one rule: at the anchor when the linter visits it, else at the first member it does visit,
-else — every member in a canonical folder outside the lint root — at the first linted file of
-the run in sorted order. The text always names every member with its own path.
+`componentsFolder` (default `[]`) lists the canonical reference folders, **outermost
+first**, relative to the lint root or absolute. An outer folder may be duplicated by an
+inner one (a file in `packages/components/src/` belongs to both layers); a record is never
+a duplicate of another record on its own layer — such a pair is dropped. With folders
+declared, the pair is oriented app → canon. An empty list means every record is a
+candidate and a canon: CU compares every selected pair without canonical orientation.
 
 ## Options
 
-`SCHEMA` is built from `DEFAULTS`, so the table is the schema: an unknown key is a
-configuration error (`additionalProperties: false`), not an alias for something else. A
-nested object deep-merges over the defaults — one rule weight is enough to override, the rest
-of the category survives. Which files are read is not among these keys: the index is what
-the ESLint config scopes to this rule (`files` / `ignores`) plus `componentsFolder`.
+All keys are optional; the schema rejects unknown keys (`additionalProperties: false`).
+Defaults come from `CU_DEFAULT_POLICY` / `CU_DEFAULT_CONFIG` in `config/schema.ts`:
 
-| Option                | Default                                                                        | What it changes                                                                                                 |
-| --------------------- | ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
-| `categories`          | `structure 0.4, styles 0.15, behavior 0.15, accessibility 0.1, framework 0.1, name 0.1`, each with its rules | The six categories of the verdict: the weight of each, and what one agreement of each rule is worth (`scoreWeight`, `evidenceWeight`). |
-| `confidence`          | `{ alpha: 1, beta: 1, m: 5, penaltyExponent: 1, decay: 0.5 }`                   | How agreement turns into confidence: small evidence is trusted less than a large one.                             |
-| `decision`            | `{ threshold: 0.41 }`                                                          | The one cut: a pair is a match when its score reaches it.                                                       |
-| `genericTagPartial`   | `0.5`                                                                          | What a partial tag agreement is worth between two different generic containers (`div` vs `section`).              |
-| `groupMinMembers`     | `3`                                                                            | How many owners of one duplicate make a group. Two is the floor: two components are an ordinary pair.            |
-| `componentsFolder`    | `[]`                                                                           | The canonical folders, outermost layer first; a folder may leave the lint root (`../../packages/components`).   |
-| `knownDuplicates`     | `[]`                                                                           | The path globs whose duplicates are already known. A file matching one glob and its candidate matching a different glob are a declared pair — refused; the same glob or no match keeps reporting. |
-| `framework`           | `"react"`                                                                      | Which playground parses a file; one of `react`, `angular`, `vue` (schema `enum`).                                 |
-| `styleSystem`         | `"tailwind"`                                                                   | How class names become CSS; one of `tailwind`, `scss`, `styled-components` (schema `enum`).                      |
-| `tsconfig`            | `null`                                                                         | The project used to resolve imports; `null` is ts-morph's default.                                              |
-| `overviewPath`        | `false`                                                                        | **Off by default — no page is written.** A path writes the interactive page there.                               |
-| `indexPath`           | `node_modules/.cache/md-code/component-uniqueness`                              | The folder the index is stored in, relative to the lint root.                                                   |
-| `indexFile`           | `components.sqlite`                                                             | The index's file name inside `indexPath`.                                                                        |
-| `bundleFile`          | `bundle.prebuilt.js`                                                            | The file name of the prebuilt page bundle inside the package's own build folder.                                 |
-| `progress`            | `true`                                                                         | Accepted; the rule writes nothing to the streams, so it changes no output.                                       |
-| `memory`              | `{ budgetMb: 512, chunkFiles: 50 }`                                             | The heap the build plans for, and how many files one transaction takes.                                         |
-| `builderLivenessMs`   | `1800000`                                                                      | How old a builder's heartbeat may get before a waiter treats the build as dead and starts its own.              |
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `weights` | `{ structure: 0.1, styles: 0.5, framework: 0.3, a11y: 0.05, behavior: 0.05 }` | weight of each comparison category (partial object) |
+| `ruleWeights` | `{ dom_tag: 1.0, dom_tree_align: 2.0, css_numeric: 1.0, css_color: 1.2, css_keyword: 0.8, css_complex: 1.5, component_ref: 2.0, component_props: 1.0, landmark_heading: 1.0, button_type: 1.0, aria_attr: 1.5, event_handler: 1.5, prop_binding: 1.0 }` | rule name → weight, used as both scoreWeight and evidenceWeight; an unlisted rule defaults to 1 |
+| `threshold` | `0.55` | the score a pair must reach to be a finding |
+| `confidence` | `{ alpha: 2, beta: 1, m: 2.0, penaltyExponent: 1.0, decay: 0.5 }` | evidence confidence: how agreement turns into confidence (partial object) |
+| `normalizeVersion` | `6` | version of the normalizer the L1 hash is taken over |
+| `framework` | `"react"` | single project framework |
+| `capabilities` | `[]` | run capability constants (layer hashes) |
+| `indexSpecVersion` | `1` | version of the posting/edge key specification |
+| `dfEpoch` | `1` | document-frequency epoch of the index |
+| `matchVersion` | `5` | version of the match form (stale cached blobs are dropped) |
+| `filters` | `[]` | filter names to skip |
+| `ignoredMembers` | `[]` | member names the matcher skips |
+| `knownDuplicates` | `[]` | path globs: a pair of files on two different globs is a declared pair, refused by the known-duplicates filter |
+| `policyVersion` | `1` | version of the policy the L4 hash is taken over |
+| `minPartSize` | `3` | smallest partial duplicate in normal-form nodes |
+| `containmentThreshold` | `0.13` | minimum Jaccard containment of the records' non-stop key sets for pair selection |
+| `unfoldDepth` | `12` | past how many component bodies the markup resolver stops unfolding |
+| `treeNodes` | `1500` | the whole JSX tree budget of one record (nodes) |
+| `literalDepth` | `4` | depth of the string-literal walk of a className/prop value |
+| `literalCount` | `12` | how many string literals the walk collects |
+| `componentsFolder` | `[]` | canonical reference folders, outermost first (see «Canonical folders and layers») |
+| `tsconfig` | `null` | explicit tsconfig(s) for this consumer: a path, a list of paths, or `null` — the nearest `tsconfig.json` upward is used |
+| `reportHtmlPath` | `false` | output path of the atomic HTML report; omitted / `false` → no report |
 
-An unknown category or rule id inside `categories` is a configuration error too, never a
-silently ignored weight.
+## Shared run settings (`context.settings`)
 
-## Where the index and the report live
+The shared shell reads these, all optional — omit them and the defaults apply. A present
+non-finite value is an error naming the key:
 
-- **The index** — the shared
-  `node_modules/.cache/md-code/index.sqlite` under the lint root: one SQLite file holding what
-  depends on the file alone — its path, size and date, its imports, and the rule's normalized
-  data under `cu_normalized`. Nothing about the settings is stored, so changed settings never
-  rebuild it. It is a cache: deleting it costs one pass and changes no verdict.
-- **The page** — `overviewPath`, **off by default**: name a path and the same run is written as
-  an interactive HTML page. Nothing else is written — no catalog, no folder of files.
-
-Linting a file always answers from the index: the workflow runs over the normalized data in
-memory, and only a new or changed file is read from disk.
-
-## How the run happens
-
-1. **Scope** — the files ESLint lints for this rule plus the canon files the rule names
-   outside the root; the linted set is the config's `files` / `ignores`, never an option of
-   the tool.
-2. **Index** — the stored graph when it covers the files, a fresh pass when it does not: a
-   changed file re-reads its own island, and its normalized data is built again.
-3. **Normalize** — one file at a time, on the files this pass read; nothing else is built.
-4. **Filter** — the pairs by blocking keys, then every excuse: usages, same-import copies,
-   declared known duplicates.
-5. **Match and decide** — the six matchers over the pairs the filter let through, then the
-   engine's one verdict.
-6. **Report** — the groups, the matches, then the page.
-
-The pass runs **in the ESLint thread**, over the file list ESLint answers,
-and the report of one run is held for the process and the configuration it ran under.
-
-## In VS Code
-
-- Matches follow the **buffer**: an edit shows or clears a match once the file is saved.
-- `"eslint.quiet": true` hides warnings — turn the rule down to `warn` deliberately if that is
-  what you want hidden.
-- Nothing outside the package is required: the index is per project directory, and the rule
-  takes the same path in the editor as in the CLI.
-
-## The page
-
-- **Summary, By folder, Matches** — what the run concluded, where, and one row per match:
-  a pair is one row, a group is one row with the badge `Group of duplicates`.
-- **A row opens two sides, never more** — the local component on the left and one canonical
-  component on the right, with the code of both and a line between every compared member.
-  Category tabs (`Structure`, `Styles`, `Behavior`, `Accessibility`, `Framework`, `Name`)
-  switch which lines are drawn.
-- **A group has tabs** — under `other:` one tab per other member (`A = B`, `A = C`,
-  `A = D`). A tab changes the right side only; the left side, the badge and the selected
-  row stay. A group always has two or more tabs; two components are an ordinary pair and
-  have none.
-- **CLI Output** — under the code, the message ESLint printed for this match, byte for
-  byte; a group's message stays multi-line.
-
-The page is built from what the run decided: the count of rows is the count of the rule's
-messages, and the file, line and score of a row are those of its message.
-
-## Scripts
-
-| Script        | Runs                                                     |
-| ------------- | -------------------------------------------------------- |
-| `build`       | `clean` → `tsc -p tsconfig.json` → `prebuild:report`      |
-| `typecheck`   | `tsc -p tsconfig.json --noEmit`                           |
-| `test`        | `vitest run`                                              |
-| `lint`        | `eslint .`                                                |
-| `format`      | Prettier over the package's `ts/tsx/js/jsx/css/json`       |
-| `clean`       | Removes `dist/`                                           |
-
-## Package layout
-
-```
-index.ts            the barrel: plugin, rule, rules
-rules/index.ts      the declaration: what this rule hands to the shared shell —
-                    its id, words, config, the canon files outside the root, the
-                    normalizer; the pipeline body is rules/workflow.ts
-config/defaults.ts  DEFAULTS, and SCHEMA built from it; the evidence rubric
-config/paths.ts     folders, layers, framework/style-system names
-constants.ts        the closed vocabulary: kinds, categories, signals, tones
-decision-maker.ts   the engine's answer → the kind of a match and its one sentence
-filter/             the pairs by blocking keys, usages, same-import copies, known duplicates
-matcher/            the six per-category matchers and the shared-usage pruning
-normalizer/         one file → cu's normalized data (DOM, CSS, framework, spans)
-report/             the matches, the group messages and the page
-@md-code/eslint-plugin  the shared ESLint shell of every md-code rule, imported: which files
-                    ESLint lints for this rule, the index pass with its normalized-data cache,
-                    the option schema and merge, the rule shell and the console report
-```
-
-## License
-
-Apache License 2.0 — see [LICENSE](./LICENSE).
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `memory.budgetMb` | `512` | SQLite budget in MB (decides mmap size) |
+| `memory.batchSize` | `200` | input ids per normalization batch |
+| `concurrency.normalizeWorkers` | `2` | worker threads for the normalization phase |
+| `concurrency.matchWorkers` | `4` | worker threads for the matching phase |
+| `concurrency.rescheduleEvery` | `20` | Project reschedules between file batches |
