@@ -12,7 +12,7 @@
 import type { SagaOutput, SagaRulePlugin, SagaStreamContext } from "@md-code/eslint-plugin/rule/types";
 import { matchPairsInBatches } from "@md-code/eslint-plugin/rule/pair-matching";
 import type { PairMatchStageResult } from "@md-code/eslint-plugin/rule/pair-matching";
-import { folderLayerOf, folderScanRoots, normalizeFolders } from "@md-code/eslint-plugin/paths";
+import { folderLayerOf, normalizeFolders } from "@md-code/eslint-plugin/paths";
 import { pairsFromIndex } from "@md-code/utils/csr/pair-selection";
 import type { SelectedPair } from "@md-code/utils/csr/pair-selection";
 import { encodeMatchBlob } from "@md-code/utils/match/blob";
@@ -121,9 +121,6 @@ export const cuPlugin: SagaRulePlugin<CuOptions, CuConfig> = {
 				extract: (file, checker, config, resolutions) => cuNormalizerTap.extract(file, checker, config, resolutions),
 			},
 			reindexFromStream1: (_recordId: number, form: unknown, runConfig: CuConfig) => cuPostingsOfForm(form, runConfig),
-			// Canonical folder options that escape the lint root join the scan scope
-			// as absolute scan roots; inside-root folders add nothing.
-			scanRoots: folderScanRoots(rootDir, config.componentsFolder ?? []),
 		};
 	},
 	runSaga: (stream: SagaStreamContext<CuConfig>): SagaOutput => {
