@@ -5,6 +5,18 @@ All notable changes to `@md-code/component-uniqueness` are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-23
+
+### Fixed
+
+- Report links are oriented to the pair's own record order and sorted by (left line, right
+  line); report `groupId` only references an existing `data.groups` entry.
+
+### Changed
+
+- Decision-maker class grouping is one pass; matcher structure alignment and report tag
+  collection use single-pass loops; component-uniqueness Map/loop hot spots were indexed.
+
 ## [0.3.8] - 2026-12-22
 
 ### Fixed

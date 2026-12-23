@@ -104,17 +104,20 @@ interface ElementPair {
 const alignElements = (
 	left: readonly string[],
 	right: readonly string[],
-): { pairs: ElementPair[]; leftOnly: number; rightOnly: number } => {
-	const leftUsed = left.map(() => false);
-	const rightUsed = right.map(() => false);
+): { pairs: ElementPair[]; leftUsed: Uint8Array; rightUsed: Uint8Array; leftOnly: number; rightOnly: number } => {
+	// Typed-array flags: `new Uint8Array(n)` zero-fills in one C step (no per-element
+	// closure like `left.map(() => false)`), and the alignment hands the flags back so
+	// the caller reads them instead of rebuilding a `Set` from `pairs`.
+	const leftUsed = new Uint8Array(left.length);
+	const rightUsed = new Uint8Array(right.length);
 	const pairs: ElementPair[] = [];
 	// Equal tags pair first, in document order.
 	for (let i = 0; i < left.length; i += 1) {
 		const tag = left[i] ?? "";
 		for (let j = 0; j < right.length; j += 1) {
-			if (rightUsed[j] === true || right[j] !== tag) continue;
-			leftUsed[i] = true;
-			rightUsed[j] = true;
+			if (rightUsed[j] === 1 || right[j] !== tag) continue;
+			leftUsed[i] = 1;
+			rightUsed[j] = 1;
 			pairs.push({ left: i, right: j });
 			break;
 		}
@@ -122,32 +125,38 @@ const alignElements = (
 	// Then an unpaired element pairs with the first unpaired counterpart whose tag
 	// the closeness table names. An element used once is gone.
 	for (let i = 0; i < left.length; i += 1) {
-		if (leftUsed[i] === true) continue;
+		if (leftUsed[i] === 1) continue;
 		const leftTag = left[i] ?? "";
 		for (let j = 0; j < right.length; j += 1) {
-			if (rightUsed[j] === true) continue;
+			if (rightUsed[j] === 1) continue;
 			const rightTag = right[j] ?? "";
 			if (tagCloseness(leftTag, rightTag) === null) continue;
-			leftUsed[i] = true;
-			rightUsed[j] = true;
+			leftUsed[i] = 1;
+			rightUsed[j] = 1;
 			pairs.push({ left: i, right: j });
 			break;
 		}
 	}
 	// The leftovers pair one-by-one in document order, even though the table names
 	// no closeness: the alignment still pairs them (structure answers a mismatch).
-	const remainingLeft = left.map((_, index) => index).filter((index) => leftUsed[index] !== true);
-	const remainingRight = right.map((_, index) => index).filter((index) => rightUsed[index] !== true);
+	// Every index stays in document order, so the one-pass filters below replace
+	// `left.map((_, index) => index).filter(...)` (two arrays) with one.
+	const remainingLeft: number[] = [];
+	for (let index = 0; index < left.length; index += 1) if (leftUsed[index] !== 1) remainingLeft.push(index);
+	const remainingRight: number[] = [];
+	for (let index = 0; index < right.length; index += 1) if (rightUsed[index] !== 1) remainingRight.push(index);
 	const remainingPairs = Math.min(remainingLeft.length, remainingRight.length);
 	for (let k = 0; k < remainingPairs; k += 1) {
 		const leftIndex = remainingLeft[k] ?? 0;
 		const rightIndex = remainingRight[k] ?? 0;
-		leftUsed[leftIndex] = true;
-		rightUsed[rightIndex] = true;
+		leftUsed[leftIndex] = 1;
+		rightUsed[rightIndex] = 1;
 		pairs.push({ left: leftIndex, right: rightIndex });
 	}
 	return {
 		pairs,
+		leftUsed,
+		rightUsed,
 		leftOnly: remainingLeft.length - remainingPairs,
 		rightOnly: remainingRight.length - remainingPairs,
 	};
@@ -198,15 +207,14 @@ const matchStructure = (
 		out.push(observed(CATEGORY, RULE_DOM_TAG, "mismatch", 0, `${leftTag}~${rightTagOf(pair.right)}`, { a: elementPlace(leftElement) }));
 	}
 	// Whatever the larger side still holds has no counterpart: one mismatch each,
-	// placed on the element that stands alone.
-	const usedLeft = new Set<number>(alignment.pairs.map((pair) => pair.left));
-	const usedRight = new Set<number>(alignment.pairs.map((pair) => pair.right));
+	// placed on the element that stands alone. The alignment's own flags answer the
+	// lookup — no `Set` rebuilt from `pairs.map(...)`.
 	for (let i = 0; i < left.length; i += 1) {
-		if (usedLeft.has(i)) continue;
+		if (alignment.leftUsed[i] === 1) continue;
 		out.push(observed(CATEGORY, RULE_DOM_TAG, "mismatch", 0, leftTagOf(i), { a: elementPlace(leftElements[i]) }));
 	}
 	for (let j = 0; j < right.length; j += 1) {
-		if (usedRight.has(j)) continue;
+		if (alignment.rightUsed[j] === 1) continue;
 		out.push(observed(CATEGORY, RULE_DOM_TAG, "mismatch", 0, rightTagOf(j), { b: elementPlace(rightElements[j]) }));
 	}
 
